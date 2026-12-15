@@ -1,0 +1,52 @@
+# Atelier local services. Ports bind to 127.0.0.1 only. The only outbound
+# calls are the queue's GET /pulse uptime checks (config/pulse-targets.json).
+#   docker compose -f services/docker-compose.yml up -d --build
+name: atelier-portable
+
+services:
+  queue:
+    build: ./queue
+    ports:
+      - "127.0.0.1:${ATELIER_QUEUE_PORT:-4510}:4410"
+    environment:
+      QUEUE_DB: /data/queue.db
+      ATELIER_TIME_ZONE: "${ATELIER_TIME_ZONE:-UTC}"
+      ATELIER_VIP_PEOPLE: "${ATELIER_VIP_PEOPLE:-}"
+      # Accept internal container traffic and requests to the published loopback port.
+      QUEUE_ALLOWED_HOSTS: "queue:4410,127.0.0.1:4410,127.0.0.1:${ATELIER_QUEUE_PORT:-4510},localhost:${ATELIER_QUEUE_PORT:-4510}"
+      # GET /pulse checks the MCP server over the compose network, plus the
+      # targets in config/pulse-targets.json (re-read on each refresh, no restart).
+      MCP_URL: http://mcp:4411
+      PULSE_TARGETS_FILE: /config/pulse-targets.json
+    volumes:
+      - queue-data:/data
+      - ./config:/config:ro
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:4410/health"]
+      interval: 15s
+      timeout: 3s
+      retries: 3
+      start_period: 5s
+
+  mcp:
+    build: ./mcp
+    ports:
+      - "127.0.0.1:${ATELIER_MCP_PORT:-4511}:4411"
+    environment:
+      # The MCP server never opens the DB; it goes through the queue's HTTP API.
+      QUEUE_URL: http://queue:4410
+      MCP_ALLOWED_HOSTS: "mcp:4411,127.0.0.1:4411,127.0.0.1:${ATELIER_MCP_PORT:-4511},localhost:${ATELIER_MCP_PORT:-4511}"
+    depends_on:
+      queue:
+        condition: service_healthy
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:4411/health"]
+      interval: 15s
+      timeout: 3s
+      retries: 3
+      start_period: 5s
+
+volumes:
+  queue-data:

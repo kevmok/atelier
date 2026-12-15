@@ -1,0 +1,6 @@
+# Send only application sources and dependency manifests to Docker.
+*
+!package.json
+!package-lock.json
+!src/
+!src/**

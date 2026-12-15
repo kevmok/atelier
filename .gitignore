@@ -1,0 +1,19 @@
+# Local caches, compiled frontends and profiles contain private settings.
+/.work/
+/dist/
+**/node_modules/
+**/coverage/
+**/.DS_Store
+.env
+.env.*
+*.sqlite*
+*.db
+*.db-*
+*.pem
+*.key
+*.log
+*.local.*
+profile.json
+.atelier/
+.scratch/
+services/config/pulse-targets.json

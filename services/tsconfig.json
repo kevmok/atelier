@@ -1,0 +1,18 @@
+{
+  // Type check only; Node runs the .ts files directly (type stripping).
+  // Install TypeScript and @types/node at the repository root before running tsc.
+  "compilerOptions": {
+    "target": "es2024",
+    "module": "nodenext",
+    "moduleResolution": "nodenext",
+    "strict": true,
+    "noEmit": true,
+    "allowImportingTsExtensions": true,
+    "erasableSyntaxOnly": true,
+    "verbatimModuleSyntax": true,
+    "skipLibCheck": true,
+    "types": ["node"],
+    "typeRoots": ["../node_modules/@types"]
+  },
+  "include": ["queue/src", "queue/test", "mcp/src", "mcp/scripts"]
+}

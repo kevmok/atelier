@@ -1,0 +1,185 @@
+// A single local Home snapshot. Only the queue assigns its refresh timestamp.
+import type { DatabaseSync } from "node:sqlite";
+import { isoNow } from "./time.ts";
+import { asObject, bad, type Json, reqString } from "./validate.ts";
+
+interface Meeting {
+  title: string;
+  start: string;
+  end?: string;
+  talkingPoints?: string[];
+  cardIds?: string[];
+  space?: string;
+  url?: string;
+  prep?: string;
+}
+
+export interface Briefing {
+  at: string;
+  calendarUnavailable?: boolean;
+  meetings: Meeting[];
+  outcomes: { title: string; cards: string[] }[];
+  replies: { card: string; person: string; url: string }[];
+  waiting: { card: string; person: string; date: string; since: string }[];
+}
+
+function object(value: unknown, field: string, allowed: string[]): Json {
+  if (value == null) throw bad(`${field} must be an object`);
+  const item = asObject(value, field);
+  const unknown = Object.keys(item).find((key) => !allowed.includes(key));
+  if (unknown !== undefined) throw bad(`unknown ${field} field: ${unknown}`);
+  return item;
+}
+
+function list<T>(value: unknown, field: string, max: number, read: (v: unknown) => T): T[] {
+  if (!Array.isArray(value) || value.length > max)
+    throw bad(`${field} must be an array of at most ${max} items`);
+  return value.map(read);
+}
+
+function texts(value: unknown, field: string, max = 100, length = 300): string[] {
+  return list(value, field, max, (v) => reqString({ [field]: v }, field, length));
+}
+
+function calendarDate(value: string): boolean {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
+  const ms = Date.parse(value + "T00:00:00Z");
+  return Number.isFinite(ms) && new Date(ms).toISOString().slice(0, 10) === value;
+}
+
+const TIMESTAMP =
+  /^\d{4}-\d{2}-\d{2}T(?:[01]\d|2[0-3]):[0-5]\d(?::[0-5]\d(?:\.\d{1,9})?)?(?:Z|[+-](?:[01]\d|2[0-3]):[0-5]\d)$/;
+function timestamp(item: Json, key: string): string {
+  const value = reqString(item, key, 40);
+  if (
+    !TIMESTAMP.test(value) ||
+    !calendarDate(value.slice(0, 10)) ||
+    !Number.isFinite(Date.parse(value))
+  )
+    throw bad(`${key} must be an ISO date-time with Z or a UTC offset`);
+  return value;
+}
+
+function link(item: Json): string {
+  const value = reqString(item, "url", 4096);
+  const url = URL.parse(value);
+  if (
+    !/^https:\/\/[^\s]+$/i.test(value) ||
+    !url ||
+    url.protocol !== "https:" ||
+    url.username ||
+    url.password
+  )
+    throw bad("url must be an HTTPS link without credentials");
+  return value;
+}
+
+function meeting(value: unknown): Meeting {
+  const o = object(value, "meeting", [
+    "title",
+    "start",
+    "end",
+    "talkingPoints",
+    "cardIds",
+    "space",
+    "url",
+    "prep",
+  ]);
+  const out: Meeting = { title: reqString(o, "title", 500), start: timestamp(o, "start") };
+  if ("end" in o) {
+    out.end = timestamp(o, "end");
+    if (Date.parse(out.end) <= Date.parse(out.start)) throw bad("end must be after start");
+  }
+  if ("talkingPoints" in o) out.talkingPoints = texts(o.talkingPoints, "talkingPoints", 20, 1000);
+  if ("cardIds" in o) out.cardIds = texts(o.cardIds, "cardIds");
+  if ("space" in o) out.space = reqString(o, "space", 300);
+  if ("url" in o) out.url = link(o);
+  if ("prep" in o) out.prep = reqString(o, "prep", 6000);
+  return out;
+}
+
+function validate(body: unknown): Partial<Briefing> {
+  const o = object(body, "briefing", [
+    "calendarUnavailable",
+    "meetings",
+    "outcomes",
+    "replies",
+    "waiting",
+  ]);
+  if (!Object.keys(o).length) throw bad("supply at least one briefing section");
+  const patch: Partial<Briefing> = {};
+  if ("calendarUnavailable" in o) {
+    if (typeof o.calendarUnavailable !== "boolean")
+      throw bad("calendarUnavailable must be boolean");
+    patch.calendarUnavailable = o.calendarUnavailable;
+  }
+  if ("meetings" in o) patch.meetings = list(o.meetings, "meetings", 100, meeting);
+  if ("outcomes" in o) {
+    patch.outcomes = list(o.outcomes, "outcomes", 50, (value) => {
+      const entry = object(value, "outcome", ["title", "cards"]);
+      return { title: reqString(entry, "title", 500), cards: texts(entry.cards, "cards") };
+    });
+  }
+  if ("replies" in o) {
+    patch.replies = list(o.replies, "replies", 500, (value) => {
+      const entry = object(value, "reply", ["card", "person", "url"]);
+      return {
+        card: reqString(entry, "card", 300),
+        person: reqString(entry, "person", 300),
+        url: link(entry),
+      };
+    });
+  }
+  if ("waiting" in o) {
+    patch.waiting = list(o.waiting, "waiting", 500, (value) => {
+      const entry = object(value, "wait", ["card", "person", "date", "since"]);
+      const date = reqString(entry, "date", 10);
+      if (!calendarDate(date)) throw bad("date must be a valid YYYY-MM-DD");
+      return {
+        card: reqString(entry, "card", 300),
+        person: reqString(entry, "person", 300),
+        date,
+        since: timestamp(entry, "since"),
+      };
+    });
+  }
+  return patch;
+}
+
+export function createBriefing(opts: {
+  db: DatabaseSync;
+  now: () => number;
+  emit: (event: string, data: Record<string, unknown>) => void;
+  tx: <T>(fn: () => T) => T;
+}) {
+  const read = opts.db.prepare("SELECT body FROM home_briefing WHERE id = 1");
+  const write = opts.db.prepare(
+    `INSERT INTO home_briefing (id, body) VALUES (1, ?)
+     ON CONFLICT(id) DO UPDATE SET body = excluded.body`,
+  );
+
+  function getBriefing(): Briefing {
+    const row = read.get();
+    return row
+      ? JSON.parse(row.body as string)
+      : { at: "", meetings: [], outcomes: [], replies: [], waiting: [] };
+  }
+
+  function patchBriefing(body: unknown): Briefing {
+    const patch = validate(body);
+    const refresh = Object.keys(patch).some((key) => key !== "waiting");
+    const brief = opts.tx(() => {
+      const next = { ...getBriefing(), ...patch };
+      if (refresh) next.at = isoNow(opts.now());
+      const encoded = JSON.stringify(next);
+      if (Buffer.byteLength(encoded) > 1024 * 1024) throw bad("briefing exceeds 1 MiB");
+      write.run(encoded);
+      return next;
+    });
+    // Broadcast only after commit. Never stream private meeting or reply contents.
+    if (refresh) opts.emit("briefing.updated", {});
+    return brief;
+  }
+
+  return { getBriefing, patchBriefing };
+}

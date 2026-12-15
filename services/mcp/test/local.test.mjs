@@ -1,0 +1,197 @@
+// Exercise the real MCP tools and queue HTTP handlers without opening sockets.
+import assert from "node:assert/strict";
+import { Readable } from "node:stream";
+import { test } from "node:test";
+import { Client } from "@modelcontextprotocol/sdk/client/index.js";
+import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
+import { createQueueServer } from "../../queue/src/server.ts";
+
+process.env.QUEUE_URL = "http://queue:4410";
+process.env.MCP_ALLOWED_HOSTS = "mcp:4411,127.0.0.1:4411,127.0.0.1:4511,localhost:4511";
+const { buildServer, http } = await import("../src/server.ts");
+
+function request(server, url, options = {}) {
+  const { host, pathname, search } = new URL(url);
+  const req = Readable.from(options.body ? [Buffer.from(options.body)] : []);
+  req.method = options.method ?? "GET";
+  req.url = pathname + search;
+  req.headers = { host, ...options.headers };
+  return new Promise((resolve) => {
+    server.emit("request", req, {
+      writeHead(status, headers) {
+        this.init = { status, headers };
+        return this;
+      },
+      end(body) {
+        resolve(new Response(body, this.init));
+      },
+    });
+  });
+}
+
+async function services(t) {
+  const queue = createQueueServer({
+    dbPath: ":memory:",
+    allowedHosts: ["queue:4410", "127.0.0.1:4410", "127.0.0.1:4510", "localhost:4510"],
+  });
+  t.after(() => queue.close());
+  t.mock.method(globalThis, "fetch", (url, options) => {
+    assert.equal(new URL(url).host, "queue:4410");
+    assert.equal(options.redirect, "error");
+    return request(queue.server, url, options);
+  });
+
+  const server = buildServer();
+  const client = new Client({ name: "atelier-test", version: "0" });
+  const [a, b] = InMemoryTransport.createLinkedPair();
+  await Promise.all([server.connect(a), client.connect(b)]);
+  t.after(async () => {
+    await client.close();
+    await server.close();
+  });
+  const call = async (name, args = {}) => {
+    const result = await client.callTool({ name, arguments: args });
+    assert.ok(!result.isError, result.content[0]?.text);
+    return JSON.parse(result.content[0].text);
+  };
+  return { queue, client, call };
+}
+
+test("mapped loopback ports, MCP health and a complete decision on a private queue", async (t) => {
+  const { queue, call } = await services(t);
+  for (const [server, port] of [
+    [queue.server, 4510],
+    [http, 4511],
+  ]) {
+    for (const host of ["127.0.0.1", "localhost"]) {
+      const response = await request(server, `http://${host}:${port}/health`);
+      assert.equal(response.status, 200);
+      const health = await response.json();
+      assert.equal(health.ok, true);
+      if (server === http) {
+        assert.equal(health.queue, "ok");
+        assert.equal(health.tools, 10);
+      }
+    }
+    assert.equal((await request(server, `http://example.invalid:${port}/health`)).status, 403);
+    assert.equal((await request(server, `http://127.0.0.1:${port + 10}/health`)).status, 403);
+  }
+
+  const card = {
+    kind: "ask",
+    action_kind: "reply",
+    title: "Confirm the venue",
+    source_links: ["https://calendar.example.com/events/venue"],
+    confidence: 0.9,
+  };
+  const created = await call("post_decision", card);
+  assert.equal(created.result, "created");
+  const changed = await call("post_decision", { ...card, title: "Confirm the new venue" });
+  assert.equal(changed.result, "updated");
+  assert.equal(changed.card_id, created.card_id);
+  assert.equal((await call("list_decisions")).count, 1);
+  const done = await call("resolve_decision", { card_id: created.card_id });
+  assert.equal(done.result, "resolved");
+  assert.equal((await call("post_decision", card)).result, "suppressed");
+  assert.equal((await call("list_decisions")).count, 0);
+});
+
+test("Home can save waits and the MCP update tool can only write briefing sections", async (t) => {
+  const { queue, client, call } = await services(t);
+  const uri = "http://127.0.0.1:4510/briefing";
+  const patch = (body) =>
+    request(queue.server, uri, {
+      method: "PATCH",
+      headers: { "content-type": "application/json", origin: "t3code://app" },
+      body: JSON.stringify(body),
+    });
+  const read = () => call("get_home_brief");
+  const first = await request(queue.server, uri);
+  assert.equal(first.status, 200);
+  assert.deepEqual(await first.json(), {
+    at: "",
+    meetings: [],
+    outcomes: [],
+    replies: [],
+    waiting: [],
+  });
+  const waiting = [
+    { card: "queue:1", person: "Kit", date: "2030-01-09", since: "2030-01-07T14:00:00Z" },
+  ];
+  const saved = await patch({ waiting });
+  assert.equal(saved.status, 200);
+  const initial = await read();
+  assert.deepEqual(initial, await saved.json());
+  assert.equal(initial.at, "");
+  assert.deepEqual(initial.waiting, waiting);
+
+  const updates = [];
+  queue.hub.add(
+    {
+      writeHead() {},
+      on() {},
+      write(chunk) {
+        if (chunk.includes("event: briefing.updated")) updates.push(chunk);
+      },
+      end() {},
+    },
+    {},
+  );
+  const meetings = [
+    {
+      title: "Seed library",
+      start: "2030-01-08T14:00:00Z",
+      end: "2030-01-08T14:30:00Z",
+      prep: "Check the bin count",
+      cardIds: ["queue:1"],
+      talkingPoints: ["Which seeds need labels?"],
+    },
+  ];
+  const outcomes = [{ title: "Label the bins", cards: ["queue:1"] }];
+  const published = await call("update_home_brief", {
+    meetings,
+    outcomes,
+    calendarUnavailable: false,
+  });
+  assert.equal(published.result, "updated");
+  assert.ok(Number.isFinite(Date.parse(published.at)));
+  assert.equal(updates.length, 1);
+  assert.deepEqual(JSON.parse(updates[0].split("data: ")[1]), { type: "briefing.updated" });
+  const brief = await read();
+  assert.deepEqual(brief, {
+    ...initial,
+    at: published.at,
+    meetings,
+    outcomes,
+    calendarUnavailable: false,
+  });
+
+  for (const args of [
+    {},
+    { meetings: [], waiting: [] },
+    { outcomes: [], at: "2030-01-08T00:00:00Z" },
+    { calendarUnavailable: true, unexpected: 1 },
+    { meetings: [{ ...meetings[0], sampleNotes: "private" }] },
+    { replies: [{ card: "queue:1", person: "Kit", url: "not a link" }] },
+  ]) {
+    const rejected = await client.callTool({ name: "update_home_brief", arguments: args });
+    assert.equal(rejected.isError, true, JSON.stringify(args));
+  }
+  assert.equal((await patch({ waiting: [], at: "forged" })).status, 400);
+  assert.deepEqual(await read(), brief);
+  assert.equal(updates.length, 1);
+
+  const cleared = await patch({ waiting: [] });
+  assert.deepEqual(await cleared.json(), { ...brief, waiting: [] });
+  assert.equal(updates.length, 1);
+  const replies = [
+    {
+      card: "queue:1",
+      person: "Kit",
+      url: "https://example.slack.com/archives/C0FAKE0001/p1900000000000500",
+    },
+  ];
+  const last = await call("update_home_brief", { replies });
+  assert.deepEqual(await read(), { ...brief, at: last.at, waiting: [], replies });
+  assert.equal(updates.length, 2);
+});

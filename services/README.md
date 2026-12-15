@@ -1,0 +1,175 @@
+# Atelier services
+
+The queue stores cards, Spaces, the Home briefing, Space meeting recaps, dismissals and sweep history in SQLite. Agents use the MCP server to read and update the queue. Neither service needs access to your calendar, mail or chat accounts.
+
+Use `npm run start` from the repository root to load your profile. The CLI and Compose both publish ports 4510 and 4511 by default.
+
+## Running Compose directly
+
+These commands use Compose defaults unless you supply the same environment variables as your profile. Run them from the repository root.
+
+```sh
+docker compose -f services/docker-compose.yml up -d --build
+docker compose -f services/docker-compose.yml logs -f
+docker compose -f services/docker-compose.yml down
+```
+
+| Variable | Compose default | What it controls |
+| --- | --- | --- |
+| `ATELIER_QUEUE_PORT` | `4510` | HTTP API and events at `http://127.0.0.1:4510` |
+| `ATELIER_MCP_PORT` | `4511` | Agent tools at `http://127.0.0.1:4511/mcp` |
+| `ATELIER_TIME_ZONE` | `UTC` | Calendar days, snoozes and timestamps without an offset. Use a zone such as `Europe/Paris`. |
+| `ATELIER_VIP_PEOPLE` | empty | Optional comma-separated names to prioritize in the queue. A single word matches any whole word in a name. |
+
+Compose publishes both ports on loopback only. The containers communicate over the Compose network on ports 4410 and 4411. Each service has a `GET /health` endpoint. Docker restarts running services when its engine starts again. Start Docker at login for automatic recovery after a reboot.
+
+The default Compose project is `atelier-portable`. Its `atelier-portable_queue-data` volume survives `down`. Changing ports keeps the same data. Use a different Compose project name for a separate data set. Keep the volume and any backups private.
+
+## Queue API
+
+The queue accepts browser requests from `t3code://app` and `t3code-dev://app`. Compose configures both services to accept the published loopback addresses and their internal hostnames. The queue rejects other origins and hosts with HTTP 403. Writes require `Content-Type: application/json`.
+
+| Method and path | Body or query | Result |
+| --- | --- | --- |
+| `GET /health`, `POST /health` | Optional JSON for POST | `{ok}`. POST echoes its body. |
+| `GET /cards` | `status`, `space_id` and `limit`. Status accepts `open`, `resolved`, `snoozed`, `dismissed` or `all`. | `{cards, generated_at}`. Open cards include `score` and `score_parts`. |
+| `POST /cards` | Card fields | HTTP 201 for `created`, 200 for `updated` or `suppressed` and 422 for `rejected` |
+| `GET /cards/:id` | | `{card}` |
+| `PATCH /cards/:id` | Card fields or `add_source_links` | `{result, changed, card}`. Cards below the threshold return HTTP 422. |
+| `POST /cards/:id/resolve` | `{note?}` | `{changed, card}` |
+| `POST /cards/:id/snooze` | `{until}` as an ISO timestamp or `YYYY-MM-DD` for the end of that local day | `{changed, card}` |
+| `POST /cards/:id/dismiss` | `{reason, note?}`. Choose `already_handled`, `stale`, `not_relevant` or `wrong_context`. | `{changed, card, dismissal_id}` |
+| `POST /cards/:id/reopen` | `{}` | Reopens a card and removes any dismissal |
+| `POST /cards/:id/reply-log` | `{action?, choice?, text?, meta?}`. Choose `sent`, `chose`, `edited`, `instructed` or `answered`. | `{entry}` |
+| `GET /dismissals` | `since` and `limit`. Defaults to the last 14 days. | `{since, dismissals}` |
+| `GET /weights` | | Current multipliers by kind and Space |
+| `POST /sweep-runs` | Sweep run | HTTP 201 with `{run, warnings?}` |
+| `GET /sweep-runs` | `limit` defaults to 20 and caps at 200 | `{runs}` sorted by most recent start time |
+| `GET /pulse` | | `{generated_at, services, sweep, queue}` |
+| `GET /spaces`, `POST /spaces` | POST accepts `{id?, name, emoji?, section?, group_id?, lead_thread_id?, folders?, importance?}`. Importance ranges from 0 to 1. | `{spaces}` or `{space}`. The list includes `open_cards`. |
+| `GET /spaces/:id`, `PATCH /spaces/:id`, `DELETE /spaces/:id` | PATCH accepts the POST fields except `id`. Omit fields to keep them or use `null` to clear optional values. | GET includes `open_cards` and recent meetings. |
+| `PUT /spaces/:id/catchup` | `{catchup, at?}` | `{space}` |
+| `GET /spaces/:id/meetings`, `POST /spaces/:id/meetings` | `{title, date, recap?, decisions?, link?}` | Updates by link, or by date and title when no link exists |
+| `GET /briefing`, `PATCH /briefing` | PATCH accepts one or more Home sections | Full local briefing |
+| `GET /settings`, `PATCH /settings` | PATCH accepts `{desk_thread_id}` up to 300 characters, or `null` to clear | `{settings: {desk_thread_id}}`. Unknown keys and wrong types return HTTP 400. |
+| `GET /events` | | SSE stream with a `ready` message and `heartbeat` every 15 seconds. Events include `card.upserted`, `card.updated`, `space.updated`, `sweep.logged`, `settings.updated` and `briefing.updated`. |
+
+### Card and Space fields
+
+A card needs `kind`, `title`, `source_links` and `confidence` between 0 and 1. Choose an `action_kind` for every card except an `unsent_draft`.
+
+- `kind` can be `unsent_draft`, `ask`, `action` or `meeting_followup`.
+- `action_kind` can be `reply`, `send`, `decide`, `approve`, `review`, `prepare`, `attend`, `update`, `follow_up`, `write` or `schedule`.
+- `urgency` can be `low`, `normal`, `high` or `urgent`.
+- Optional fields include `body`, `draft`, `item_key`, `thread_id`, `space_id`, `deadline`, `from_person`, `asked_twice`, `has_later_replies` and `recheck_score`.
+
+Spaces can have an `emoji` of up to 16 code points and a `section` of `work` or `personal`. Both default to `null`.
+
+### Home briefing
+
+One local queue holds one briefing in SQLite. It survives a restart. Neither Home nor the agent needs to write meeting or follow-up files in a project. A new queue returns this object from `GET /briefing`.
+
+```json
+{ "at": "", "meetings": [], "outcomes": [], "replies": [], "waiting": [] }
+```
+
+Read the brief with `get_home_brief` first. After the user approves the change, send `update_home_brief` only the sections you want to replace. Each list you supply replaces the entire list. Omit a section to keep it or send `[]` to clear it. For example, this update replaces the meetings list and leaves outcomes and replies alone.
+
+```json
+{
+  "calendarUnavailable": false,
+  "meetings": [
+    {
+      "title": "Seed swap",
+      "start": "2030-01-08T10:00:00+01:00",
+      "end": "2030-01-08T10:30:00+01:00",
+      "talkingPoints": ["Which seeds still need labels?"]
+    }
+  ]
+}
+```
+
+| Section | Expected value |
+| --- | --- |
+| `meetings` | Up to 100 entries with `title` and `start`. Optional fields are `end`, `talkingPoints`, `cardIds`, `space`, `url` and `prep`. |
+| `outcomes` | Up to 50 entries with `title` and `cards`, a list of Home card keys. |
+| `replies` | Up to 500 entries with `card`, `person` and `url`. Match the waiting entry exactly and link to the reply. |
+| `calendarUnavailable` | Boolean. Set it back to `false` when calendar access returns. |
+| `waiting` | Home saves up to 500 entries with `card`, `person`, `date` (`YYYY-MM-DD`) and `since`. Agents can read these for approved reply checks. |
+
+Use ISO timestamps with `Z` or a UTC offset for `start`, `end` and `since`. End times must follow start times. Supply HTTPS links without credentials, up to 20 talking points per meeting and up to 100 card keys per meeting or outcome. The queue rejects invalid fields and snapshots larger than 1 MiB without changing the saved brief.
+
+`PATCH /briefing` accepts at least one section and returns the full saved object. Only the queue assigns `at`. Each briefing refresh updates that UTC timestamp and sends a `briefing.updated` event containing just the event type. A `waiting`-only save leaves the timestamp alone and sends no event. The MCP update tool rejects `waiting` and `at` and returns `{result: "updated", at}` on success.
+
+### Sweep runs
+
+Send `started_at` and `status` (`ok`, `error` or `skipped`). Optional fields include `finished_at`, `counts`, `note` and `thread_id`. Use ISO timestamps. Explicit offsets take priority over the configured time zone. The server fills in the current time for a missing `finished_at` and assigns an `id`.
+
+`counts` tracks `created`, `updated`, `suppressed`, `rejected`, `resolved` and `skipped_like_dismissed`. Missing counts default to zero.
+
+### `GET /pulse`
+
+```json
+{
+  "generated_at": "ISO",
+  "services": [
+    { "name": "queue", "ok": true, "latency_ms": 3, "detail": "20 open cards", "url": "optional" }
+  ],
+  "sweep": { "last_run": "SweepRun or null", "recent": ["up to 10 SweepRuns, newest first"] },
+  "queue": { "open": 20, "by_kind": { "ask": 5 }, "resolved_today": 0, "dismissed_today": 0 }
+}
+```
+
+Pulse checks only the local queue and MCP server by default. The queue caches service checks for 30 seconds. Queue counts and sweep history update with every request. “Today” follows `ATELIER_TIME_ZONE`.
+
+To check other services, copy `services/config/pulse-targets.example.json` to `services/config/pulse-targets.json`. Add entries with `name`, `url` and an optional `timeout_ms`. The private file stays out of Git. Keep passwords and tokens out of these URLs. Anyone with access to the local API can see them.
+
+The queue reads the file on each refresh. An absent file means no extra checks. Invalid JSON appears as a failed `pulse-targets` entry. Checks run in parallel with a 1.5-second timeout for MCP and 2.5 seconds for extra targets. Any status below 500 counts as reachable for an extra target, including login pages and redirects. The queue does not follow redirects.
+
+If you run the queue directly with Node, it stores data in `queue.db` in the working directory unless you set `QUEUE_DB`. Set `MCP_URL` to an empty string to disable the MCP check. `PULSE_TARGETS_FILE` supplies a JSON file path, `PULSE_TARGETS` supplies an inline JSON array, and `PULSE_CACHE_MS` changes the cache interval.
+
+## How the queue matches cards
+
+The queue derives identity from `source_links`. Rewording a title keeps the same identity.
+
+| Source | Strong key |
+| --- | --- |
+| Slack message | `slack:<channel>:<message ts>` and `slack-ts:<ts>` |
+| Linear issue or comment | `linear:<TEAM-123>` or `linear:<TEAM-123>#comment-<id>` |
+| T3 thread or turn | `t3:<id>` or `t3:<id>#<turn>` |
+| File | `file:<absolute path>` |
+| Quick capture | `capture:<uuid>` |
+| Other URL | `url:<normalized>` |
+
+A strong match updates an open card. If you resolved or dismissed the card within seven days, or snoozed it until a future time, the queue suppresses the new post. Otherwise the post creates a new card.
+
+Replies, comments and turns carry their parent thread or issue as a weak key. Two replies can share a parent and still be separate asks. A reply and its parent can match when the existing card is open and both name the same person, or when `asked_twice` is true and either omits the name. The queue records those links in `merged_keys` so later posts can find the same card.
+
+Give each task from a shared source its own `item_key`, such as `confirm-venue`. A keyed post matches only that key. An unkeyed post prefers unkeyed cards and warns when open cards share its links. Use `PATCH` to add a key to an existing card.
+
+An `unsent_draft` needs confidence of 0.65, or 0.45 with draft text. Other kinds need 0.55 and a specific action. If `has_later_replies` is true, `recheck_score` or its fallback `confidence` must also reach 0.45. See `queue/src/rules.ts` and `queue/src/ranking.ts`.
+
+## Agent tools
+
+The MCP server exposes `post_decision`, `update_decision`, `resolve_decision`, `list_decisions`, `list_recent_dismissals`, `log_sweep_run`, `get_home_brief`, `update_home_brief`, `set_space_catchup` and `add_space_meeting`. It calls the queue over HTTP. Its health response includes the tool count and queue connectivity.
+
+## Tests
+
+Use Node 24.15 or later. The queue tests use synthetic data and temporary databases. Several tests start a server on a random loopback port.
+
+```sh
+npm --prefix services/queue test
+```
+
+The integration tests check that all ten MCP tools are available, follow a decision through resolution and confirm the MCP update tool cannot overwrite Home’s waiting list. They use a private queue and open no ports.
+
+```sh
+npm --prefix services/mcp ci
+npm --prefix services/mcp test
+```
+
+The optional MCP smoke test creates and resolves one `[smoke]` card. Use a test instance. Pass its MCP and queue URLs explicitly, as in this example for ports 4510 and 4511.
+
+```sh
+node services/mcp/scripts/smoke-client.ts http://127.0.0.1:4511/mcp http://127.0.0.1:4510
+```

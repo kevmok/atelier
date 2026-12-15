@@ -1,0 +1,307 @@
+import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/models";
+import { T, useGT } from "gt-react";
+import { useState, type ReactNode } from "react";
+import { useStore } from "zustand";
+
+import { isElectron } from "~/env";
+import { SidebarInset } from "../components/ui/sidebar";
+import { WorkspacePageHeader } from "../components/WorkspacePageHeader";
+import { workspaceAreaProps } from "../lib/workspaceFocus";
+import { useAllEnvironmentShellsBootstrapped, useProjects } from "../state/entities";
+import { useDesk, type DeskState } from "./desk/desk";
+import {
+  createFixtureActions,
+  fixtureProjectName,
+  fixtureRequests,
+  fixtureThreadShells,
+} from "./fixtures";
+import { DeskAskBox } from "./home/AskBox";
+import { spaceForCard, spaceForThread } from "./home/cardMeta.logic";
+import { CardSpacesProvider } from "./home/cardParts";
+import { activeSpaceRows, cardAnchorId } from "./home/home.logic";
+import { HomeView, type HomeCardItem } from "./home/HomeView";
+import { ThreadTriageProvider } from "./home/threadTriage";
+import { emptySweep, type Meeting } from "./home/sweep.logic";
+import { useSweep } from "./home/useSweep";
+import { useLastSweepCheck } from "./home/useLastSweepCheck";
+import { LiveNeedsYouCard, ShellNeedsYouCard } from "./LiveNeedsYouCard";
+import { selectLiveCardKeys, selectNeedsYou, type NeedsYouEntry } from "./needsYou.logic";
+import { NeedsYouCard, StatusIcon } from "./NeedsYouCard";
+import { queueApi } from "./queue/api";
+import {
+  createMemoryTransport,
+  fixtureQueueCards,
+  fixtureQueueEnv,
+  QUEUE_FIXTURE_IDS,
+} from "./queue/fixtures";
+import { retryLiveQueue, useLiveQueueStore } from "./queue/liveQueue";
+import type { QueueCard } from "./queue/model";
+import { QueueCardView, QueueKindIcon } from "./queue/QueueCard";
+import { useQueueCardActions } from "./queue/QueueCardList";
+import { createQueueStore, visibleCards } from "./queue/store";
+import { useLiveQueueEnv } from "./queue/useLiveQueueEnv";
+import type { Space } from "./spaces/model";
+import {
+  sharedFixtureSpaces,
+  useFixtureSpacesWorld,
+  useLiveSpacesWorld,
+  type SpacesWorld,
+} from "./spaces/world";
+import { useNeedsYouEntries } from "./state";
+
+const NO_DELEGATED_THREADS: ReadonlySet<string> = new Set();
+
+/** A thread card on Home: its agent waits on the user, so it groups first. */
+function threadItem(
+  entry: NeedsYouEntry,
+  spaces: ReadonlyArray<Space>,
+  card: ReactNode,
+): HomeCardItem {
+  return {
+    key: entry.key,
+    anchorId: cardAnchorId(entry.key),
+    title: entry.thread.title,
+    kind: "thread",
+    deadline: null,
+    space: spaceForThread(entry.thread, spaces),
+    icon: <StatusIcon status={entry.status} />,
+    card,
+  };
+}
+
+/** A queue card on Home, grouped by its deadline. */
+function queueItem(card: QueueCard, spaces: ReadonlyArray<Space>, view: ReactNode): HomeCardItem {
+  return {
+    key: card.id,
+    queue: card,
+    anchorId: cardAnchorId(card.id),
+    title: card.title,
+    kind: card.kind,
+    deadline: card.deadline,
+    space: spaceForCard(card, spaces),
+    icon: <QueueKindIcon kind={card.kind} />,
+    card: view,
+  };
+}
+
+function HomeAskBox({ world, desk }: { world: SpacesWorld; desk: DeskState }) {
+  return <DeskAskBox desk={desk} canSend={world.canOperate} onSend={world.sendToLead} />;
+}
+
+function LiveDeskAskBox({ world }: { world: SpacesWorld }) {
+  return <HomeAskBox world={world} desk={useDesk()} />;
+}
+
+function LiveHome({ target }: { target?: string | undefined }) {
+  const world = useLiveSpacesWorld();
+  const entries = useNeedsYouEntries();
+  const projects = useProjects();
+  const bootstrapped = useAllEnvironmentShellsBootstrapped();
+  const projectNames = new Map(
+    projects.map((project) => [`${project.environmentId}:${project.id}`, project.title]),
+  );
+  const liveKeys = selectLiveCardKeys(entries);
+  const queueStore = useLiveQueueStore();
+  const connection = useStore(queueStore, (state) => state.connection);
+  const queueCards = visibleCards(
+    useStore(queueStore, (state) => state.cards),
+    useStore(queueStore, (state) => state.hidden),
+  );
+  const { env, sendToThread } = useLiveQueueEnv();
+  const queueActions = useQueueCardActions(queueStore, queueApi, sendToThread);
+  const lastChecked = useLastSweepCheck();
+  const sweep = useSweep(connection === "online");
+  return (
+    <ThreadTriageProvider>
+      <CardSpacesProvider spaces={world.spaces}>
+        <HomeView
+          items={[
+            ...entries.map((entry) => {
+              const projectName =
+                projectNames.get(`${entry.ref.environmentId}:${entry.thread.projectId}`) ?? null;
+              const anchorId = cardAnchorId(entry.key);
+              return threadItem(
+                entry,
+                world.spaces,
+                liveKeys.has(entry.key) ? (
+                  <LiveNeedsYouCard entry={entry} projectName={projectName} anchorId={anchorId} />
+                ) : (
+                  <ShellNeedsYouCard entry={entry} projectName={projectName} anchorId={anchorId} />
+                ),
+              );
+            }),
+            ...queueCards.map((card) =>
+              queueItem(
+                card,
+                world.spaces,
+                <QueueCardView
+                  card={card}
+                  env={env}
+                  actions={queueActions}
+                  anchorId={cardAnchorId(card.id)}
+                />,
+              ),
+            ),
+          ]}
+          world={world}
+          target={target}
+          connection={connection}
+          retry={retryLiveQueue}
+          loading={!bootstrapped || connection === "connecting"}
+          lastChecked={lastChecked}
+          sweep={sweep}
+          activeSpaces={activeSpaceRows(world.spaces, world.threads, world.now)}
+          onOpenSpace={world.openSpace}
+          onOpenAllSpaces={world.openSpaces}
+          askBox={<LiveDeskAskBox world={world} />}
+        />
+      </CardSpacesProvider>
+    </ThreadTriageProvider>
+  );
+}
+
+/** Stable occurrences across a quick return to Home, with one call already in progress. */
+function useSampleSweep(nowMs: number): ReturnType<typeof useSweep> {
+  const gt = useGT();
+  const halfHour = 30 * 60_000;
+  const anchor = Math.floor(nowMs / halfHour) * halfHour;
+  const at = (minutes: number) => new Date(anchor + minutes * 60_000).toISOString();
+  const meetings: Meeting[] = [
+    {
+      title: gt`Beacon launch review`,
+      start: at(-5),
+      end: at(45),
+      prep: gt`Three customers still need launch dates. Leave with an owner and a next step for each.`,
+      talkingPoints: [
+        gt`Which customers are ready to choose a date today?`,
+        gt`What is blocking the others, and who can clear it?`,
+        gt`Who will update the launch checklist after this call?`,
+      ],
+      cardIds: [QUEUE_FIXTURE_IDS.agent, QUEUE_FIXTURE_IDS.overdue],
+      sampleNotes: gt`Ask Sam to confirm the last three dates before Friday.`,
+    },
+    {
+      title: gt`Design workshop planning`,
+      start: at(60),
+      end: at(90),
+      prep: gt`Agree on a facilitator and an agenda before replying to Maya.`,
+      talkingPoints: [
+        gt`Can Sam lead the workshop and leave ten minutes for questions?`,
+        gt`Which exercise will help us decide what to prototype next?`,
+      ],
+      cardIds: [QUEUE_FIXTURE_IDS.draft],
+      sampleNotes: gt`Bring two sketches. Send Maya the agenda once Sam confirms.`,
+    },
+  ];
+  return {
+    brief: { ...emptySweep, at: new Date(nowMs - 12 * 60_000).toISOString(), meetings },
+    publish: undefined,
+  };
+}
+
+/** Sample cards whose actions go nowhere, for checking the design without agents. */
+function FixtureHome() {
+  const gt = useGT();
+  const [nowMs] = useState(() => Date.now());
+  const world = useFixtureSpacesWorld(sharedFixtureSpaces(nowMs));
+  const sweep = useSampleSweep(nowMs);
+  const entries = selectNeedsYou(fixtureThreadShells(nowMs), {
+    now: new Date(nowMs).toISOString(),
+    delegatedUnderParent: NO_DELEGATED_THREADS,
+  });
+  const actions = createFixtureActions(() => {});
+  const [queue] = useState(() => {
+    const cards = fixtureQueueCards(nowMs);
+    return { store: createQueueStore(cards), transport: createMemoryTransport(cards) };
+  });
+  const queueCards = visibleCards(
+    useStore(queue.store, (state) => state.cards),
+    useStore(queue.store, (state) => state.hidden),
+  );
+  const threadTitles = new Map(
+    fixtureThreadShells(nowMs, { includeQuiet: true }).map((thread) => [
+      thread.id as string,
+      thread.title,
+    ]),
+  );
+  const { env, sendToThread } = fixtureQueueEnv(threadTitles);
+  const queueActions = useQueueCardActions(queue.store, queue.transport, sendToThread);
+  // Desk stands in as a sample thread: the box works, and sends only report the call.
+  const [desk] = useState<DeskState>(() => {
+    const shell: EnvironmentThreadShell = { ...world.threads[0]!, title: gt`Desk` };
+    return { status: "ready", shell, ref: null, start: async () => null };
+  });
+  return (
+    <CardSpacesProvider spaces={world.spaces}>
+      <HomeView
+        items={[
+          ...entries.map((entry) => {
+            const requests = fixtureRequests(entry.key);
+            return threadItem(
+              entry,
+              world.spaces,
+              <NeedsYouCard
+                sample
+                entry={entry}
+                projectName={fixtureProjectName(entry.thread.projectId)}
+                live={requests !== null}
+                requests={requests}
+                actions={actions}
+                anchorId={cardAnchorId(entry.key)}
+              />,
+            );
+          }),
+          ...queueCards.map((card) =>
+            queueItem(
+              card,
+              world.spaces,
+              <QueueCardView
+                card={card}
+                env={env}
+                actions={queueActions}
+                anchorId={cardAnchorId(card.id)}
+              />,
+            ),
+          ),
+        ]}
+        world={world}
+        loading={false}
+        sweep={sweep}
+        lastChecked={sweep.brief.at}
+        note={
+          <span className="text-warning-foreground">
+            <T>Sample data. Nothing is sent.</T>
+          </span>
+        }
+        activeSpaces={activeSpaceRows(world.spaces, world.threads, world.now)}
+        onOpenSpace={world.openSpace}
+        onOpenAllSpaces={world.openSpaces}
+        askBox={<HomeAskBox world={world} desk={desk} />}
+      />
+    </CardSpacesProvider>
+  );
+}
+
+export function HomePage({
+  fixtures = false,
+  target,
+}: {
+  fixtures?: boolean;
+  target?: string | undefined;
+}) {
+  return (
+    <SidebarInset
+      {...workspaceAreaProps("atelier-home", 1)}
+      className="h-dvh min-h-0 overflow-hidden overscroll-y-none"
+    >
+      <div className="flex min-h-0 min-w-0 flex-1 flex-col bg-background">
+        <WorkspacePageHeader electron={isElectron}>
+          <span className="sr-only">
+            <T>Home</T>
+          </span>
+        </WorkspacePageHeader>
+        {fixtures ? <FixtureHome /> : <LiveHome target={target} />}
+      </div>
+    </SidebarInset>
+  );
+}

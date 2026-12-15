@@ -1,0 +1,896 @@
+// Home: intro, index and active Spaces on the left (sticky as the cards scroll), filter chips and
+// the cards in due-date groups on the right, the Ask box floating over the cards column. The
+// breakpoint is a container query on Home's own width, since the sidebar takes its share first;
+// below 1024px it is one column (intro, chips, cards, Spaces) without the index.
+
+import { profile } from "../profile";
+import { T, useGT, useMessages } from "gt-react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
+
+import { Button } from "~/components/ui/button";
+import type { SpacesWorld } from "../spaces/world";
+import type { QueueConnection } from "../queue/store";
+import { addDays, profileParts } from "../queue/time.logic";
+import type { QueueCard } from "../queue/model";
+import {
+  buildDay,
+  groupRelated,
+  inView as matchesView,
+  sweepOverdue,
+  views,
+  type View,
+} from "./plan.logic";
+import type { useSweep } from "./useSweep";
+import { PlanContext, useDayPlan } from "./DayPlan";
+import { useMeetingVisibility } from "./MeetingPrep";
+import { useHomeTips } from "./tips";
+import { usePrompt, ViewHint, type HomeDialog } from "./Guidance";
+import { Briefing, PlanRail, Related } from "./Briefing";
+import { Skeleton } from "../../components/ui/skeleton";
+import { Toggle } from "../../components/ui/toggle";
+import { useNowMinute } from "../../hooks/useNowMinute";
+import { formatRelativeTimeLabel } from "../../timestampFormat";
+import { cn } from "~/lib/utils";
+import { AgeLabel } from "../NeedsYouCard";
+import type { Space } from "../spaces/model";
+import { Glyph } from "../ui";
+import { CaptureBox } from "../work/CaptureBox";
+import { useCardsInView } from "./cardsInView";
+import {
+  groupHomeCards,
+  homeFilterChips,
+  matchesHomeFilter,
+  resolveHomeFilter,
+  type HomeCardKind,
+  type HomeFilter,
+  type HomeFilterChip,
+  type HomeGroup,
+  type HomeGroupId,
+} from "./groups.logic";
+import { dayPart, readySummaryText, type ActiveSpaceRow } from "./home.logic";
+import { isInPopup } from "./homeKeys";
+import { ShortcutsDialog, ShortcutsHint, useHomeShortcuts } from "./HomeShortcuts";
+
+/** One card on Home, with what the index, the groups and the filters need to know about it. */
+export interface HomeCardItem {
+  readonly queue?: QueueCard;
+  readonly key: string;
+  readonly anchorId: string;
+  readonly title: string;
+  readonly kind: HomeCardKind;
+  /** A queue card's deadline; thread cards always group first. */
+  readonly deadline: string | null;
+  readonly space: Space | null;
+  /** The kind or status icon the index shows when the card has no Space emoji. */
+  readonly icon: ReactNode;
+  readonly card: ReactNode;
+}
+
+/** The two-column grid, shared by the page and the Ask box's band so their columns line up. */
+const HOME_GRID =
+  "mx-auto grid w-full max-w-3xl grid-cols-1 @5xl:max-w-6xl @5xl:grid-cols-12 @5xl:gap-x-16";
+
+const HIGHLIGHT_MS = 1600;
+
+/** Index rows shown before "Show N more": enough to scan, short enough to leave Spaces in view. */
+const INDEX_LIMIT = 8;
+const highlightTimers = new WeakMap<HTMLElement, number>();
+
+/** Scrolls to a card, moves focus to it and rings it briefly, so the eye lands on it. */
+function revealCard(anchorId: string) {
+  const card = document.getElementById(anchorId);
+  if (card === null) return;
+  const reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  card.scrollIntoView({ behavior: reduce ? "auto" : "smooth", block: "center" });
+  card.focus({ preventScroll: true });
+  card.dataset.highlight = "";
+  // A second click restarts the ring instead of letting the first click's timer cut it short.
+  window.clearTimeout(highlightTimers.get(card));
+  highlightTimers.set(
+    card,
+    window.setTimeout(() => {
+      delete card.dataset.highlight;
+    }, HIGHLIGHT_MS),
+  );
+}
+
+function Greeting() {
+  const gt = useGT();
+  const nowMinute = useNowMinute();
+  const hour = profileParts(Date.parse(`${nowMinute}:00.000Z`)).hour;
+  const part = dayPart(hour);
+  return (
+    <h1 className="atelier-display text-2xl tracking-tight text-foreground @5xl:text-display">
+      <span className="inline @5xl:block">
+        {part === "morning"
+          ? gt`Good morning,`
+          : part === "afternoon"
+            ? gt`Good afternoon,`
+            : gt`Good evening,`}
+      </span>{" "}
+      <span className="wrap-anywhere text-muted-foreground @5xl:block">{profile.displayName}</span>
+    </h1>
+  );
+}
+
+function Summary({
+  prompt,
+  count,
+  loading,
+  lastChecked,
+  note,
+  incomplete,
+}: {
+  prompt: ReturnType<typeof usePrompt>;
+  incomplete: boolean;
+  count: number;
+  loading: boolean;
+  lastChecked: string | null;
+  note?: ReactNode;
+}) {
+  const gt = useGT();
+  const resolve = useMessages();
+  const nowMinute = useNowMinute();
+  const checked =
+    lastChecked === null
+      ? null
+      : formatRelativeTimeLabel(lastChecked, Date.parse(`${nowMinute}:00.000Z`), resolve);
+  return (
+    <div className="flex flex-col gap-1 text-title text-muted-foreground">
+      <p className="text-pretty wrap-anywhere">
+        {prompt
+          ? prompt.text
+          : incomplete
+            ? gt`The queue may be incomplete.`
+            : loading && count === 0
+              ? gt`Looking for what needs you…`
+              : readySummaryText(count, {
+                  none: gt`Nothing needs you right now.`,
+                  one: (word) => gt`${{ word }} thing is ready for you.`,
+                  other: (word) => gt`${{ word }} things are ready for you.`,
+                })}
+      </p>
+      {prompt ? (
+        <div className="mt-1 mb-1">
+          <Button size="sm" onClick={prompt.run}>
+            {prompt.action}
+          </Button>
+        </div>
+      ) : null}
+      {checked !== null || note ? (
+        <p className="flex flex-wrap items-center gap-x-3 gap-y-1 text-meta">
+          {checked !== null ? <span>{gt`Last checked ${{ when: checked }}`}</span> : null}
+          {note}
+        </p>
+      ) : null}
+    </div>
+  );
+}
+
+function useGroupLabel() {
+  const gt = useGT();
+  return (id: HomeGroupId): string => {
+    switch (id) {
+      case "agents":
+        return gt({ context: "Home card group" })`Agents`;
+      case "overdue":
+        return gt({ context: "Home card group" })`Overdue`;
+      case "today":
+        return gt({ context: "Home card group" })`Today`;
+      case "week":
+        return gt({ context: "Home card group" })`Next 7 days`;
+      case "later":
+        return gt({ context: "Home card group" })`Later`;
+      case "none":
+        return gt({ context: "Home card group" })`No due date`;
+    }
+  };
+}
+
+/** The rail's list of what the cards column shows, in its groups, marking the card at the top. */
+function HomeIndex({
+  groups,
+  activeKey,
+  expanded,
+  onExpandedChange,
+}: {
+  groups: ReadonlyArray<HomeGroup<HomeCardItem>>;
+  activeKey: string | null;
+  expanded: boolean;
+  onExpandedChange: (expanded: boolean) => void;
+}) {
+  const gt = useGT();
+  const groupLabel = useGroupLabel();
+  const activeRef = useRef<HTMLButtonElement>(null);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- scrolls the rail (only the rail) to keep the marked row in view
+  useEffect(() => {
+    if (activeKey === null) return;
+    const row = activeRef.current;
+    const rail = row?.closest<HTMLElement>(".atelier-home-rail");
+    if (!row || !rail || rail.scrollHeight <= rail.clientHeight) return;
+    const rowBox = row.getBoundingClientRect();
+    const railBox = rail.getBoundingClientRect();
+    if (rowBox.top < railBox.top) rail.scrollTop -= railBox.top - rowBox.top;
+    else if (rowBox.bottom > railBox.bottom) rail.scrollTop += rowBox.bottom - railBox.bottom;
+  }, [activeKey]);
+  const total = groups.reduce((sum, group) => sum + group.items.length, 0);
+  if (total === 0) return null;
+  const hidden = total - INDEX_LIMIT;
+  const shown: Array<HomeGroup<HomeCardItem>> = [];
+  let room = expanded || hidden <= 0 ? total : INDEX_LIMIT;
+  for (const group of groups) {
+    if (room <= 0) break;
+    const items = group.items.slice(0, room);
+    room -= items.length;
+    shown.push({ id: group.id, items });
+  }
+  return (
+    <nav aria-label={gt`Ready for you`} className="flex flex-col gap-3">
+      {shown.map((group) => (
+        <div key={group.id} className="flex flex-col gap-1">
+          <p id={`atelier-index-${group.id}`} className="text-xs text-muted-foreground">
+            {groupLabel(group.id)}
+          </p>
+          <ul aria-labelledby={`atelier-index-${group.id}`} className="-mx-1.5 flex flex-col gap-1">
+            {group.items.map((item) => {
+              const active = item.key === activeKey;
+              return (
+                <li key={item.key} className="list-none">
+                  <button
+                    ref={active ? activeRef : undefined}
+                    type="button"
+                    aria-current={active ? "true" : undefined}
+                    onClick={() => revealCard(item.anchorId)}
+                    className={cn(
+                      "group/index flex w-full items-center gap-3.5 rounded-xl px-1.5 py-1.5 text-start",
+                      "transition-colors duration-150",
+                      active ? "bg-accent" : "hover:bg-accent/50",
+                      "focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset focus-visible:outline-none",
+                    )}
+                  >
+                    <Glyph
+                      tile
+                      emoji={item.space?.emoji ?? null}
+                      icon={<span className="[&_svg]:size-4">{item.icon}</span>}
+                    />
+                    <span className="min-w-0 flex-1 truncate text-body text-foreground">
+                      {item.title}
+                    </span>
+                  </button>
+                </li>
+              );
+            })}
+          </ul>
+        </div>
+      ))}
+      {hidden > 0 ? (
+        // Lines up with the titles above, past the glyph tile.
+        <button
+          type="button"
+          aria-expanded={expanded}
+          onClick={() => onExpandedChange(!expanded)}
+          className={cn(
+            "-mt-2 -ms-1.5 h-9 self-start rounded-lg ps-13 pe-2 text-start text-sm text-muted-foreground",
+            "transition-colors duration-150 hover:text-foreground",
+            "focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset focus-visible:outline-none",
+          )}
+        >
+          {expanded ? gt`Show fewer` : gt`Show ${{ count: hidden }} more`}
+        </button>
+      ) : null}
+    </nav>
+  );
+}
+
+function useKindLabel() {
+  const gt = useGT();
+  return (kind: HomeCardKind): string => {
+    switch (kind) {
+      case "thread":
+        return gt({ context: "Home card filter" })`Agents`;
+      case "unsent_draft":
+        return gt({ context: "Home card filter" })`Replies`;
+      case "action":
+        return gt({ context: "Home card filter" })`To do`;
+      case "ask":
+        return gt({ context: "Home card filter" })`Asks`;
+      case "meeting_followup":
+        return gt({ context: "Home card filter" })`Follow-ups`;
+    }
+  };
+}
+
+/** All, the card types, then the Spaces with cards. One at a time; the active one again is All. */
+function FilterChips({
+  chips,
+  filter,
+  onFilter,
+  onShortcuts,
+}: {
+  chips: ReadonlyArray<HomeFilterChip<Space>>;
+  filter: HomeFilter;
+  onFilter: (filter: HomeFilter) => void;
+  onShortcuts: () => void;
+}) {
+  const gt = useGT();
+  const kindLabel = useKindLabel();
+  return (
+    <div className="flex items-start gap-3">
+      <div
+        role="group"
+        aria-label={gt`Filter cards`}
+        className="flex min-w-0 flex-1 flex-wrap gap-1"
+      >
+        {chips.length > 1
+          ? chips.map((chip) => {
+              const pressed = chip.id === filter;
+              return (
+                <Toggle
+                  key={chip.id}
+                  className="min-w-0 max-w-full"
+                  variant="pill"
+                  size="sm"
+                  pressed={pressed}
+                  onPressedChange={() => onFilter(pressed ? "all" : chip.id)}
+                >
+                  {chip.type === "space" && chip.space.emoji ? (
+                    <span aria-hidden>{chip.space.emoji}</span>
+                  ) : null}
+                  {chip.type === "all" ? (
+                    gt({ context: "Home card filter" })`All`
+                  ) : chip.type === "kind" ? (
+                    kindLabel(chip.kind)
+                  ) : (
+                    <span className="min-w-0 truncate">{chip.space.name}</span>
+                  )}
+                  <span className="text-muted-foreground tabular-nums">{chip.count}</span>
+                </Toggle>
+              );
+            })
+          : null}
+      </div>
+      {/* The chips' height, so the hint sits on their first line's center. */}
+      <div className="flex h-8 shrink-0 items-center sm:h-7">
+        <ShortcutsHint onOpen={onShortcuts} />
+      </div>
+    </div>
+  );
+}
+
+/** One due-date group: a small heading with its count, then its cards (filtered ones stay mounted). */
+function CardGroup({
+  group,
+  shown,
+  slotRef,
+}: {
+  group: HomeGroup<HomeCardItem>;
+  shown: (item: HomeCardItem) => boolean;
+  slotRef: (node: HTMLElement | null) => (() => void) | undefined;
+}) {
+  const groupLabel = useGroupLabel();
+  const count = group.items.filter(shown).length;
+  const headingId = `atelier-group-${group.id}`;
+  return (
+    <section aria-labelledby={headingId} hidden={count === 0} className="flex flex-col gap-3">
+      <h2 id={headingId} className="flex items-baseline gap-2 text-sm text-muted-foreground">
+        <span>{groupLabel(group.id)}</span>
+        <span className="tabular-nums">{count}</span>
+      </h2>
+      <div className="flex flex-col gap-4">
+        {group.items.map((item) => (
+          // Hidden, not unmounted, while filtered out: an edited draft keeps its edits.
+          <div key={item.key} ref={slotRef} data-home-card={item.key} hidden={!shown(item)}>
+            {item.card}
+          </div>
+        ))}
+      </div>
+    </section>
+  );
+}
+
+function ActiveSpaces({
+  rows,
+  onOpenSpace,
+  onOpenAll,
+  className,
+}: {
+  rows: ReadonlyArray<ActiveSpaceRow>;
+  onOpenSpace: (spaceId: string) => void;
+  onOpenAll: () => void;
+  className?: string;
+}) {
+  const gt = useGT();
+  return (
+    <section
+      aria-label={gt`Active spaces`}
+      className={cn("flex min-w-0 flex-col gap-2", className)}
+    >
+      <div className="flex items-baseline justify-between gap-3">
+        <h2 className="text-sm text-muted-foreground">
+          <T>Active spaces</T>
+        </h2>
+        <button
+          type="button"
+          onClick={onOpenAll}
+          className="-mx-1 rounded-md px-1 text-sm text-foreground underline decoration-border underline-offset-4 transition-colors hover:decoration-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset focus-visible:outline-none"
+        >
+          <T>All spaces</T>
+        </button>
+      </div>
+      {rows.length === 0 ? (
+        <p className="text-sm text-muted-foreground">
+          <T>Nothing is running right now.</T>
+        </p>
+      ) : (
+        <ul className="-mx-1.5 flex flex-col">
+          {rows.map((row) => (
+            <li key={row.space.id} className="list-none">
+              <button
+                type="button"
+                onClick={() => onOpenSpace(row.space.id)}
+                className={cn(
+                  "flex h-10 w-full items-center gap-3 rounded-lg px-1.5 text-start transition-colors duration-150 hover:bg-accent/50",
+                  "focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset focus-visible:outline-none",
+                )}
+              >
+                <Glyph emoji={row.space.emoji ?? "·"} size="sm" />
+                <span className="min-w-0 flex-1 truncate text-body text-foreground">
+                  {row.space.name}
+                </span>
+                <span className="flex shrink-0 items-center gap-1.5 text-sm text-muted-foreground tabular-nums">
+                  {row.waiting > 0 ? (
+                    <span className="text-attention">{gt`${{ count: row.waiting }} waiting`}</span>
+                  ) : null}
+                  {row.waiting > 0 && row.running > 0 ? <span aria-hidden>·</span> : null}
+                  {row.running > 0 ? <span>{gt`${{ count: row.running }} running`}</span> : null}
+                  {row.since ? (
+                    <>
+                      <span aria-hidden>·</span>
+                      <AgeLabel since={row.since} />
+                    </>
+                  ) : null}
+                </span>
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+    </section>
+  );
+}
+
+/** Card-shaped placeholders while threads load, so the first cards land where these sat. */
+function CardsSkeleton() {
+  return (
+    <div className="flex flex-col gap-4" aria-busy="true">
+      <span className="sr-only">
+        <T>Loading threads…</T>
+      </span>
+      {[0, 1].map((row) => (
+        <div key={row} className="overflow-hidden rounded-2xl border border-border bg-card">
+          <div className="flex h-14 items-center gap-3 bg-accent/70 px-5">
+            <Skeleton shape="pill" className="size-5" />
+            <Skeleton className="h-4 w-1/2" />
+          </div>
+          <div className="flex flex-col gap-4 px-5 pt-4 pb-5">
+            <Skeleton className="h-4 w-1/3" />
+            <Skeleton shape="card" className="h-20 w-full" />
+            <div className="flex gap-2">
+              <Skeleton shape="card" className="h-8 w-24" />
+              <Skeleton shape="card" className="h-8 w-20" />
+            </div>
+          </div>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+function CalmEmpty() {
+  return (
+    <div className="flex flex-col items-start gap-1 rounded-2xl border border-dashed border-border px-6 py-10">
+      <p className="text-body text-foreground">
+        <T>You're clear.</T>
+      </p>
+      <p className="text-sm text-muted-foreground">
+        <T>Approvals, questions and decisions land here when they arrive.</T>
+      </p>
+    </div>
+  );
+}
+
+export function HomeView({
+  items,
+  world,
+  sweep,
+  connection,
+  retry,
+  target,
+  loading,
+  lastChecked,
+  note,
+  activeSpaces,
+  onOpenSpace,
+  onOpenAllSpaces,
+  askBox,
+}: {
+  world?: SpacesWorld;
+  sweep?: ReturnType<typeof useSweep>;
+  target?: string | undefined;
+  connection?: QueueConnection;
+  retry?: () => void;
+  /** Every card, in rank order: thread cards first, then the queue's. */
+  items: ReadonlyArray<HomeCardItem>;
+  loading: boolean;
+  lastChecked: string | null;
+  /** A quiet note under the summary: queue offline, or sample data. */
+  note?: ReactNode;
+  activeSpaces: ReadonlyArray<ActiveSpaceRow>;
+  onOpenSpace: (spaceId: string) => void;
+  onOpenAllSpaces: () => void;
+  askBox: ReactNode;
+}) {
+  const gt = useGT();
+  const scrollRef = useRef<HTMLDivElement>(null);
+  const nowMinute = useNowMinute();
+  const now = Date.parse(`${nowMinute}:00.000Z`);
+  const groups = groupHomeCards(items, now);
+  const controls = useDayPlan(world?.fixtures ?? true);
+  const [hiddenMeetings, setHiddenMeetings] = useMeetingVisibility(world?.fixtures ?? true);
+  const day = buildDay(
+    items,
+    controls.plan,
+    world?.threads ?? [],
+    now,
+    sweep?.brief,
+    hiddenMeetings,
+  );
+  const [view, setView] = useState<View>(world && !target ? "needs" : "all");
+  const offline = connection === "offline";
+  const stale = !world?.fixtures && connection === "online" && sweepOverdue(lastChecked, now);
+  const incomplete = offline || stale || connection === "connecting";
+  const labels = {
+    needs: gt`Needs you`,
+    focus: gt`Focus`,
+    waiting: gt`Waiting`,
+    all: gt`All cards`,
+  };
+  const candidates = items.filter((item) => matchesView(view, day, item.key));
+  const chips = homeFilterChips(candidates);
+  const [relatedKey, selectGroup] = useState<string | null>(null);
+  const [chosenFilter, chooseFilter] = useState<HomeFilter>("all");
+  function setFilter(value: HomeFilter) {
+    selectGroup(null);
+    chooseFilter(value);
+  }
+  const filter = resolveHomeFilter(chosenFilter, chips);
+  const related =
+    world && (view === "all" || view === "needs")
+      ? groupRelated(
+          candidates.filter((i) => matchesHomeFilter(i, filter)),
+          day.sweep.outcomes,
+        ).filter((g) => view === "all" || g.key.startsWith("outcome:"))
+      : [];
+  const selected = related.find((g) => g.key === relatedKey);
+  const shown = (item: HomeCardItem) =>
+    matchesView(view, day, item.key) &&
+    matchesHomeFilter(item, filter) &&
+    (!selected || selected.items.includes(item));
+  function changeView(next: View) {
+    setView(next);
+    setFilter("all");
+    scrollRef.current?.scrollTo({ top: 0 });
+  }
+  function showRisk(id: string) {
+    changeView("all");
+    setFilter(`space:${id}`);
+  }
+  function jump(item: HomeCardItem) {
+    setView("all");
+    setFilter("all");
+    requestAnimationFrame(() => revealCard(item.anchorId));
+  }
+  const [lastTarget, setLastTarget] = useState(target);
+  if (target !== lastTarget) {
+    setLastTarget(target);
+    if (target) {
+      setView("all");
+      setFilter("all");
+    }
+  }
+  const anchor = items.find((item) => item.key === target)?.anchorId;
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- scroll after a palette destination arrives
+  useEffect(() => {
+    if (!anchor) return;
+    const frame = requestAnimationFrame(() => revealCard(anchor));
+    return () => cancelAnimationFrame(frame);
+  }, [anchor]);
+  const shownGroups = groups.flatMap((group) => {
+    const groupItems = group.items.filter(shown);
+    return groupItems.length > 0 ? [{ id: group.id, items: groupItems }] : [];
+  });
+  const shownKeys = shownGroups.flatMap((group) => group.items.map((item) => item.key));
+
+  // The index marks the selected card while it is on screen, else the card at the top of the view.
+  const inView = useCardsInView();
+  const [focusedKey, setFocusedKey] = useState<string | null>(null);
+  const activeKey =
+    focusedKey !== null && inView.onScreen.has(focusedKey) && shownKeys.includes(focusedKey)
+      ? focusedKey
+      : (shownKeys.find((key) => inView.band.has(key)) ?? null);
+  // Scrolling past the index's last row opens the rest, so the marked row never hides.
+  const [indexExpanded, setIndexExpanded] = useState(false);
+  const activeIndex = activeKey === null ? -1 : shownKeys.indexOf(activeKey);
+  const [lastActiveIndex, setLastActiveIndex] = useState(activeIndex);
+  if (activeIndex !== lastActiveIndex) {
+    setLastActiveIndex(activeIndex);
+    if (activeIndex >= INDEX_LIMIT && lastActiveIndex < INDEX_LIMIT) setIndexExpanded(true);
+  }
+
+  const { helpOpen, setHelpOpen } = useHomeShortcuts(scrollRef);
+  const [mode, setMode] = useState<HomeDialog>(null);
+  const [tips, setTips] = useHomeTips(world?.fixtures ?? true);
+  const openGuide = () => {
+    setHelpOpen(false);
+    setMode("guide");
+  };
+  const prompt = usePrompt({
+    items,
+    day,
+    now,
+    incomplete: !world || !tips || loading || incomplete,
+    changeView,
+    jump,
+    setMode,
+  });
+  const currentPrompt = prompt?.kind === "focus" && view === "focus" ? null : prompt;
+  return (
+    <div
+      ref={scrollRef}
+      className="@container relative flex min-h-0 flex-1 scroll-pt-8 scroll-pb-44 flex-col overflow-y-auto scrollbar-gutter-both"
+      data-home-scroll
+      onFocus={(event) => {
+        // A card's menu is portalled out of Home; focus moving into it keeps the card selected.
+        if (!event.currentTarget.contains(event.target)) return;
+        const slot = event.target.closest<HTMLElement>("[data-home-card]");
+        setFocusedKey(slot?.dataset.homeCard ?? null);
+      }}
+      onBlur={(event) => {
+        const next = event.relatedTarget;
+        if (next instanceof Element && (event.currentTarget.contains(next) || isInPopup(next))) {
+          return;
+        }
+        setFocusedKey(null);
+      }}
+    >
+      {/* flex-1 keeps the Ask box at the bottom of the window when there is little to show. */}
+      <div className="flex flex-1 flex-col px-4 py-6 @xl:px-8">
+        <div className={cn(HOME_GRID, "flex-1 content-start gap-y-5")}>
+          {/* Stretches to the cards' height, so the rail inside has room to stick. */}
+          <div className="flex min-w-0 flex-col gap-4 @5xl:col-span-5 @5xl:gap-7">
+            <div className="flex min-w-0 flex-col gap-4 @5xl:gap-5">
+              <Greeting />
+              <Summary
+                prompt={currentPrompt}
+                count={world ? day.needs.size : items.length}
+                incomplete={incomplete}
+                loading={loading}
+                lastChecked={lastChecked}
+                note={note}
+              />
+              {incomplete && connection !== "connecting" ? (
+                <div
+                  role="status"
+                  className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-warning/10 px-3 py-2 text-sm"
+                >
+                  <span>
+                    {offline
+                      ? gt`Queue offline. Retrying automatically.`
+                      : lastChecked
+                        ? gt`Sweep overdue. Recent changes may be missing.`
+                        : gt`Last successful sweep unknown.`}
+                  </span>
+                  {offline ? (
+                    <Button size="sm" variant="outline" onClick={retry}>
+                      <T>Retry now</T>
+                    </Button>
+                  ) : null}
+                </div>
+              ) : null}
+              <CaptureBox />
+              {world ? (
+                <Briefing
+                  setHiddenMeetings={setHiddenMeetings}
+                  mode={mode}
+                  setMode={setMode}
+                  changeView={changeView}
+                  setTips={setTips}
+                  incomplete={incomplete || loading}
+                  promptKind={currentPrompt?.kind}
+                  saveFocus={(pins) => {
+                    controls.save((p) => ({ ...p, date: day.today, pins }));
+                    setMode(null);
+                    changeView(pins.length ? "focus" : "needs");
+                  }}
+                  day={day}
+                  setTomorrow={(pins) =>
+                    controls.save({
+                      ...controls.plan,
+                      date: day.today,
+                      pins: day.pins,
+                      next: { date: addDays(day.today, 1), pins },
+                    })
+                  }
+                  world={world}
+                  items={items}
+                  jump={jump}
+                  now={now}
+                  online={connection === "online"}
+                />
+              ) : null}
+            </div>
+            {world && (day.risks.size > 0 || day.people.length > 0 || day.pins.length > 0) ? (
+              <details className="min-w-0 @5xl:hidden">
+                <summary className="cursor-pointer text-sm text-muted-foreground">
+                  <T>Today’s plan and follow-ups</T>
+                </summary>
+                <div className="mt-3">
+                  <PlanRail day={day} items={items} jump={jump} onRisk={showRisk} />
+                </div>
+              </details>
+            ) : null}
+            <div className="atelier-home-rail sticky top-8 hidden flex-col gap-6 @5xl:flex">
+              {world ? <PlanRail day={day} items={items} jump={jump} onRisk={showRisk} /> : null}
+              <details open={!world}>
+                <summary className="mb-3 cursor-pointer text-sm text-muted-foreground">
+                  <T>Card index</T>
+                </summary>
+                <HomeIndex
+                  groups={shownGroups}
+                  activeKey={activeKey}
+                  expanded={indexExpanded}
+                  onExpandedChange={setIndexExpanded}
+                />
+              </details>
+              <ActiveSpaces
+                rows={activeSpaces}
+                onOpenSpace={onOpenSpace}
+                onOpenAll={onOpenAllSpaces}
+              />
+            </div>
+          </div>
+          <section
+            aria-label={world ? labels[view] : gt`Needs you`}
+            className="flex min-w-0 flex-col gap-5 @5xl:col-span-7"
+          >
+            {world ? (
+              <div className="flex min-w-0 flex-col gap-1">
+                <nav
+                  aria-label={gt`Work views`}
+                  className="flex flex-wrap gap-1 border-b border-border pb-2"
+                >
+                  {views.map((v) => (
+                    <Toggle
+                      key={v}
+                      variant="pill"
+                      size="sm"
+                      pressed={view === v}
+                      onPressedChange={() => changeView(v)}
+                    >
+                      {labels[v]}{" "}
+                      <span className="tabular-nums">
+                        {items.filter((item) => matchesView(v, day, item.key)).length}
+                      </span>
+                    </Toggle>
+                  ))}
+                </nav>
+                {tips && items.length > 0 ? (
+                  <ViewHint view={view} guide={openGuide} hide={() => setTips(false)} />
+                ) : null}
+                {!items.length ? (
+                  <div>
+                    <ShortcutsHint onOpen={() => setHelpOpen(true)} />
+                  </div>
+                ) : null}
+              </div>
+            ) : null}
+            {items.length > 0 ? (
+              <>
+                <FilterChips
+                  chips={chips}
+                  filter={filter}
+                  onFilter={setFilter}
+                  onShortcuts={() => setHelpOpen(true)}
+                />
+                {selected ? (
+                  <div className="flex flex-wrap items-center justify-between gap-2 border-s-2 border-foreground/40 ps-3">
+                    <h2 className="min-w-0 flex-1 text-sm font-medium wrap-anywhere">
+                      {selected.label} · {selected.items.length}
+                    </h2>
+                    <Button size="sm" variant="outline" onClick={() => selectGroup(null)}>
+                      <T>Clear group</T>
+                    </Button>
+                  </div>
+                ) : (
+                  <Related
+                    groups={related}
+                    onSelect={selectGroup}
+                    expanded={view === "all" && related.some((g) => g.key.startsWith("outcome:"))}
+                  />
+                )}
+
+                {candidates.length === 0 ? (
+                  <div className="flex flex-wrap items-center gap-3 text-sm text-muted-foreground">
+                    {view === "focus"
+                      ? gt`Choose Focus on up to three cards today.`
+                      : view === "waiting"
+                        ? gt`Use Wait for someone to set a follow-up date.`
+                        : incomplete
+                          ? gt`No decisions loaded in this view.`
+                          : gt`No decisions due. Other work is in All cards.`}
+                    <Button size="sm" variant="outline" onClick={() => changeView("all")}>
+                      <T>View all cards</T>
+                    </Button>
+                  </div>
+                ) : null}
+                <PlanContext.Provider
+                  value={world ? { ...controls, day, publish: sweep?.publish } : null}
+                >
+                  {groups.map((group) => (
+                    <CardGroup
+                      key={group.id}
+                      group={group}
+                      shown={shown}
+                      slotRef={inView.slotRef}
+                    />
+                  ))}
+                </PlanContext.Provider>
+              </>
+            ) : loading ? (
+              <CardsSkeleton />
+            ) : incomplete ? (
+              <p className="text-sm text-muted-foreground">
+                <T>Waiting for a current queue.</T>
+              </p>
+            ) : (
+              <CalmEmpty />
+            )}
+          </section>
+          {/* One column: Spaces after the cards. Hidden (and out of the reading order) when the
+              rail shows its own copy. */}
+          <ActiveSpaces
+            rows={activeSpaces}
+            onOpenSpace={onOpenSpace}
+            onOpenAll={onOpenAllSpaces}
+            className="@5xl:hidden"
+          />
+        </div>
+      </div>
+      {/* On the cards column's grid track, so the box lines up with the cards and its fade
+          leaves the rail alone. */}
+      <div className="pointer-events-none sticky bottom-0 z-10 px-4 @xl:px-8">
+        <div className={HOME_GRID}>
+          <div className="-mx-3 bg-linear-to-t from-background via-background/90 to-transparent px-3 pt-10 pb-5 @5xl:col-span-7 @5xl:col-start-6">
+            <div className="pointer-events-auto">{askBox}</div>
+          </div>
+        </div>
+      </div>
+      <ShortcutsDialog
+        open={helpOpen}
+        onOpenChange={setHelpOpen}
+        guidance={
+          world ? (
+            <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t pt-3">
+              <Button size="sm" variant="outline" onClick={openGuide}>
+                <T>How Atelier works</T>
+              </Button>
+              <Button size="sm" variant="ghost-muted" onClick={() => setTips(!tips)}>
+                {tips ? gt`Hide tips` : gt`Show tips`}
+              </Button>
+            </div>
+          ) : null
+        }
+      />
+    </div>
+  );
+}

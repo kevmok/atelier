@@ -1,0 +1,17 @@
+{
+  "version": 1,
+  "displayName": "Alex",
+  "workspace": "design-lab",
+  "role": "Product designer",
+  "priorities": ["Test the keyboard flow", "Prepare the design review"],
+  "ignore": ["FYI notifications"],
+  "timeZone": "Europe/Berlin",
+  "workdayStart": 9,
+  "workdayEnd": 17,
+  "workdays": [1, 2, 3, 4, 5],
+  "integrations": [],
+  "workflows": ["briefing", "review"],
+  "sweepIntervalMinutes": 0,
+  "queuePort": 4510,
+  "mcpPort": 4511
+}

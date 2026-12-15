@@ -1,0 +1,432 @@
+diff --git a/apps/web/src/components/AppSidebarLayout.tsx b/apps/web/src/components/AppSidebarLayout.tsx
+index bf7f498a42..0d10066dfc 100644
+--- a/apps/web/src/components/AppSidebarLayout.tsx
++++ b/apps/web/src/components/AppSidebarLayout.tsx
+@@ -486,6 +486,7 @@ export function AppSidebarLayout({
+             <SidebarBrandWidthProbe isElectron={isElectron} onWidthChange={setBrandWidth} />
+             <Sidebar
+               side="left"
++              variant="inset"
+               collapsible="offcanvas"
+               data-app-sidebar=""
+               {...sidebarArea}
+diff --git a/apps/web/src/components/CommandPalette.tsx b/apps/web/src/components/CommandPalette.tsx
+index 0168e41fbd..30dd87310a 100644
+--- a/apps/web/src/components/CommandPalette.tsx
++++ b/apps/web/src/components/CommandPalette.tsx
+@@ -2,6 +2,7 @@ import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
+ import { msg, T, useGT, useMessages, Var } from "gt-react";
+ import { m, type MessageResolver } from "../i18n/messages";
+ import { ThreadContextDragGhost } from "./chat/ThreadContextDragGhost";
++import { CaptureDialogHost, openCapture } from "../atelier/work/CaptureDialogHost";
+ import { threadPullRequestLinkMode } from "@t3tools/client-runtime/thread-pull-request-compatibility";
+ import { visibleThreadPullRequests } from "@t3tools/shared/threadPullRequests";
+ 
+@@ -60,8 +61,10 @@ import {
+   type ScopedProjectRef,
+ } from "@t3tools/contracts";
+ import type { EnvironmentProject } from "@t3tools/client-runtime/state/shell";
++import { useAtelierActions } from "../atelier/palette";
+ import { useLocation, useNavigate, useRouter } from "@tanstack/react-router";
+ import {
++  ActivityIcon,
+   AppWindowIcon,
+   ArrowLeftIcon,
+   BotIcon,
+@@ -74,8 +77,10 @@ import {
+   FolderGit2Icon,
+   FolderIcon,
+   FolderPlusIcon,
++  HouseIcon,
+   MessageSquareDashedIcon,
+   LinkIcon,
++  ListPlusIcon,
+   MessageSquareIcon,
+   PaletteIcon,
+   RotateCcwIcon,
+@@ -363,6 +368,7 @@ export function CommandPalette({ children }: { children: ReactNode }) {
+   return (
+     <ComposerHandleContext value={composerHandleRef}>
+       <ThreadContextDragGhost />
++      <CaptureDialogHost />
+       <CommandDialog
+         open={state.open}
+         onOpenChange={(open, eventDetails) => {
+@@ -2032,6 +2038,39 @@ function OpenCommandPaletteDialog(props: {
+     });
+   }
+ 
++  actionItems.push({
++    kind: "action",
++    value: "action:atelier-home",
++    searchTerms: ["home", "needs you", "inbox", "atelier", "decisions"],
++    title: gt`Open home`,
++    icon: <HouseIcon className={ITEM_ICON_CLASS} />,
++    run: async () => {
++      await navigate({ to: "/home" });
++    },
++  });
++
++  actionItems.push({
++    kind: "action",
++    value: "action:atelier-pulse",
++    searchTerms: ["pulse", "status", "services", "sweep", "scheduled", "health", "atelier"],
++    title: gt`Open pulse`,
++    icon: <ActivityIcon className={ITEM_ICON_CLASS} />,
++    run: async () => {
++      await navigate({ to: "/pulse" });
++    },
++  });
++
++  actionItems.push({
++    kind: "action",
++    value: "action:atelier-capture",
++    searchTerms: ["capture", "task", "todo", "new task", "queue", "linear", "atelier"],
++    title: gt`Capture task`,
++    icon: <ListPlusIcon className={ITEM_ICON_CLASS} />,
++    run: async () => {
++      openCapture();
++    },
++  });
++
+   actionItems.push({
+     kind: "action",
+     value: "action:usage",
+@@ -2127,6 +2166,10 @@ function OpenCommandPaletteDialog(props: {
+     });
+   }
+ 
++  const atelierActions = useAtelierActions(
++    currentView || linkedThreadSearch || workspaceFolder ? "" : deferredQuery,
++  );
++  actionItems.push(...atelierActions);
+   const rootGroups = buildRootGroups({ actionItems, recentThreadItems }, messages);
+   const sourceSelectionViewValue =
+     addProjectEnvironmentId === null ? null : `sources:${addProjectEnvironmentId}`;
+diff --git a/apps/web/src/components/Sidebar.tsx b/apps/web/src/components/Sidebar.tsx
+index 2ed4e08721..09b47c25b0 100644
+--- a/apps/web/src/components/Sidebar.tsx
++++ b/apps/web/src/components/Sidebar.tsx
+@@ -270,6 +270,14 @@ import {
+ } from "./sidebar/SidebarThreadGroup";
+ import { SidebarChromeFooter, SidebarChromeHeader } from "./sidebar/SidebarChrome";
+ import { isSidebarUtilityPage } from "./sidebar/mainAppLocation";
++import { SidebarNeedsMe } from "../atelier/SidebarNeedsMe";
++import { SidebarSpaces } from "../atelier/SidebarSpaces";
++import {
++  SidebarAllThreadsHeader,
++  useAllThreadsExpanded,
++} from "../atelier/sidebar/SidebarAllThreads";
++import { SidebarDeskButton } from "../atelier/sidebar/SidebarDesk";
++import { SidebarNav } from "../atelier/sidebar/SidebarNav";
+ import { onNavigationBlocked } from "../lib/navigationBlockers";
+ import { SidebarThreadHeader } from "./sidebar/SidebarThreadHeader";
+ import { SidebarProjectScopeMenu } from "./sidebar/SidebarProjectScopeMenu";
+@@ -2265,6 +2273,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
+     pinnedThreads.length + activeThreads.length + workingThreads.length + snoozedThreads.length ===
+       0 &&
+     (settledCount === 0 || scopedProjectGroups.length > 0);
++  const [allThreadsExpanded] = useAllThreadsExpanded();
+   const showEmptyState = useComposerDraftStore(
+     (store) =>
+       canShowEmptyState &&
+@@ -3510,6 +3519,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
+         fixedHeader={
+           <SidebarGroup className="z-[1]">
+             <SidebarThreadHeader
++              desk={<SidebarDeskButton />}
+               hasProjects={projectGroups.length > 0}
+               projectScope={
+                 <SidebarProjectScopeMenu
+@@ -3550,6 +3560,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
+               activeSearchResultIndex={activeSearchResultIndex}
+               onClearSearch={clearThreadSearch}
+             />
++            <SidebarNav />
+           </SidebarGroup>
+         }
+       >
+@@ -3638,8 +3649,11 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
+               </p>
+             )
+           ) : null}
++          {!isSearchingThreads ? <SidebarNeedsMe /> : null}
++          {!isSearchingThreads ? <SidebarSpaces /> : null}
++          {!isSearchingThreads ? <SidebarAllThreadsHeader /> : null}
+           {/* A scope can hide every active thread; say so even when its project still has settled ones. */}
+-          {showEmptyState ? (
++          {showEmptyState && allThreadsExpanded ? (
+             <div className="flex flex-col items-center gap-2 px-2 py-6 text-center text-xs text-muted-foreground/60">
+               {projects.length === 0 ? (
+                 <>
+@@ -3706,6 +3720,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
+                   className={cn(
+                     "relative flex flex-col gap-px",
+                     sidebarListItems.length > 0 && "flex-1",
++                    !allThreadsExpanded && "hidden",
+                     actionSweep !== null && "**:pointer-events-none",
+                     // Projected rows (two boundary labels, two hints) extend the scroll range; a range that
+                     // shrinks as the target changes clamps scrollTop and flips the target under a still pointer.
+diff --git a/apps/web/src/components/sidebar/SidebarThreadHeader.tsx b/apps/web/src/components/sidebar/SidebarThreadHeader.tsx
+index 552c325fd1..67baa3a8e3 100644
+--- a/apps/web/src/components/sidebar/SidebarThreadHeader.tsx
++++ b/apps/web/src/components/sidebar/SidebarThreadHeader.tsx
+@@ -14,8 +14,11 @@ import { SidebarInput, SidebarMenuButton } from "../ui/sidebar";
+ import { SharedTooltipTrigger } from "../ui/shared-tooltip";
+ import { Menu, MenuTrigger, MenuPopup, MenuItem, MenuItemLabel, MenuSeparator } from "../ui/menu";
+ import { useSearchQueryHistoryStore } from "../../searchQueryHistoryStore";
++import { SidebarFrameControl } from "../../atelier/sidebar/SidebarDesk";
+ 
+ export interface SidebarThreadHeaderProps {
++  /** Atelier: the Desk button. It takes a row of its own, with the project scope and new thread. */
++  desk?: ReactNode;
+   hasProjects: boolean;
+   projectScope: ReactNode;
+   onNewThread: (event: ReactMouseEvent) => void;
+@@ -34,6 +37,7 @@ export interface SidebarThreadHeaderProps {
+ }
+ 
+ export function SidebarThreadHeader({
++  desk,
+   hasProjects,
+   projectScope,
+   onNewThread,
+@@ -59,8 +63,39 @@ export function SidebarThreadHeader({
+     ? gt`New thread (${{ shortcut: newThreadShortcutLabel }})`
+     : gt`New thread`;
+ 
++  const newThreadButton = (
++    <SidebarHeaderIconButton
++      label={gt`New thread`}
++      tooltip={
++        showNewThreadInProjectHint ? (
++          <span className="flex flex-col gap-0.5">
++            <span>{newThreadLabel}</span>
++            <span className="text-muted-foreground">
++              {newThreadInProjectShortcutLabel
++                ? gt`New thread in current project: Shift+click (${{ shortcut: newThreadInProjectShortcutLabel }})`
++                : gt`New thread in current project: Shift+click`}
++            </span>
++          </span>
++        ) : (
++          newThreadLabel
++        )
++      }
++      disabled={newThreadDisabled}
++      onClick={onNewThread}
++    >
++      <SquarePenIcon />
++    </SidebarHeaderIconButton>
++  );
++
+   return (
+-    <div className="isolate flex items-center gap-1">
++    <div className="isolate flex flex-wrap items-center gap-1">
++      {desk ? (
++        <div className="mb-2 flex w-full items-center gap-1.5">
++          {desk}
++          {hasProjects ? <SidebarFrameControl>{projectScope}</SidebarFrameControl> : null}
++          <SidebarFrameControl>{newThreadButton}</SidebarFrameControl>
++        </div>
++      ) : null}
+       <div className="flex h-8 min-w-0 flex-1 items-center gap-2 rounded-md px-2 py-1.5 text-sm font-medium text-sidebar-muted-foreground hover:bg-sidebar-row-hover hover:text-sidebar-foreground focus-within:bg-sidebar-row-hover focus-within:text-sidebar-foreground focus-within:ring-1 focus-within:ring-inset focus-within:ring-ring/70">
+         <SearchIcon className="size-4 shrink-0 text-(--sidebar-icon-color)" />
+         <SidebarInput
+@@ -127,28 +162,8 @@ export function SidebarThreadHeader({
+         ) : null}
+       </div>
+       <div className="flex shrink-0 items-center">
+-        {hasProjects ? projectScope : null}
+-        <SidebarHeaderIconButton
+-          label={gt`New thread`}
+-          tooltip={
+-            showNewThreadInProjectHint ? (
+-              <span className="flex flex-col gap-0.5">
+-                <span>{newThreadLabel}</span>
+-                <span className="text-muted-foreground">
+-                  {newThreadInProjectShortcutLabel
+-                    ? gt`New thread in current project: Shift+click (${{ shortcut: newThreadInProjectShortcutLabel }})`
+-                    : gt`New thread in current project: Shift+click`}
+-                </span>
+-              </span>
+-            ) : (
+-              newThreadLabel
+-            )
+-          }
+-          disabled={newThreadDisabled}
+-          onClick={onNewThread}
+-        >
+-          <SquarePenIcon />
+-        </SidebarHeaderIconButton>
++        {hasProjects && !desk ? projectScope : null}
++        {desk ? null : newThreadButton}
+       </div>
+     </div>
+   );
+diff --git a/apps/web/src/index.css b/apps/web/src/index.css
+index 718164bcaf..e637f7bc50 100644
+--- a/apps/web/src/index.css
++++ b/apps/web/src/index.css
+@@ -2868,3 +2868,136 @@ code {
+ .messages-timeline-scroll:focus-visible {
+   outline: none;
+ }
++
++/* ==== Atelier (unofficial fork) ==========================================================
++   One block for every Atelier token, so rebases onto T3 stay a single conflict at most.
++   Owned by the Atelier frame; pages use these through atelier/ui/primitives.tsx. */
++
++/* Serif display for page titles and the Home greeting. macOS ships New York as ui-serif,
++   so nothing is downloaded. */
++@utility atelier-display {
++  font-family: ui-serif, "New York", "Iowan Old Style", Georgia, serif;
++  font-weight: 400;
++  letter-spacing: -0.022em;
++  font-feature-settings: "kern", "liga";
++}
++
++/* Status tones: orange needs attention, blue is running, green is ok, grey is idle. Failed uses
++   T3's error token. Dark values are lifted so a 6px dot still reads on black. */
++:root {
++  --atelier-attention: oklch(0.7 0.17 52);
++  --atelier-running: oklch(0.6 0.17 255);
++  --atelier-ok: oklch(0.64 0.15 152);
++  --atelier-idle: oklch(0.7 0.005 286);
++  /* The ask's panel inside a card: a step darker than the card in both themes. */
++  --atelier-inset: oklch(0.975 0.002 84);
++
++  @variant dark {
++    --atelier-attention: oklch(0.76 0.16 58);
++    --atelier-running: oklch(0.7 0.15 252);
++    --atelier-ok: oklch(0.74 0.15 152);
++    --atelier-idle: oklch(0.52 0.005 286);
++    --atelier-inset: oklch(0.14 0 0);
++  }
++}
++
++@theme inline {
++  --color-attention: var(--atelier-attention);
++  --color-running: var(--atelier-running);
++  --color-ok: var(--atelier-ok);
++  --color-idle: var(--atelier-idle);
++  --color-inset: var(--atelier-inset);
++  /* Type steps between Tailwind's: 13px meta, 15px body, 17px card title, 44px display.
++     Registered with tailwind-merge in lib/utils.ts so cn() keeps them as font sizes. */
++  --text-meta: 0.8125rem;
++  --text-meta--line-height: 1.45;
++  --text-body: 0.9375rem;
++  --text-body--line-height: 1.6;
++  --text-title: 1.0625rem;
++  --text-title--line-height: 1.4;
++  --text-display: 2.75rem;
++  --text-display--line-height: 1.05;
++}
++/* Warm off-white for an Atelier page in light mode. Put it on the page's root inside its
++   SidebarInset; T3's chat never uses it, so chat keeps T3's neutral canvas. Dark is unchanged. */
++:root {
++  --atelier-surface: oklch(0.988 0.003 84);
++
++  @variant dark {
++    --atelier-surface: var(--background);
++  }
++}
++
++@utility atelier-surface {
++  --background: var(--atelier-surface);
++  background-color: var(--atelier-surface);
++}
++
++/* Frame: on desktop widths the main content sits in a rounded inset panel on the sidebar's
++   color (AppSidebarLayout sets variant="inset"). The sidebar keeps T3's geometry, so the
++   macOS traffic lights and the topbar line up as before; only the main panel moves in. Light
++   mode warms the frame alone, so T3's chat surfaces keep their own colors. */
++:root {
++  --atelier-frame: oklch(0.963 0.004 84);
++  --atelier-frame-ring: 0 0 0 1px rgb(0 0 0 / 7%), 0 1px 3px rgb(0 0 0 / 4%);
++  --atelier-frame-gap: 0.5rem;
++  /* Raised controls on the frame (the Desk button) and the selected sidebar row. */
++  --atelier-frame-control: oklch(0.995 0.001 84);
++  --atelier-frame-control-hover: oklch(1 0 0);
++  --atelier-frame-selected: oklch(0.92 0.005 84);
++
++  @variant dark {
++    --atelier-frame: oklch(0.175 0 0);
++    --atelier-frame-ring: 0 0 0 1px rgb(255 255 255 / 8%);
++    --atelier-frame-control: rgb(255 255 255 / 5%);
++    --atelier-frame-control-hover: rgb(255 255 255 / 8%);
++    --atelier-frame-selected: rgb(255 255 255 / 8%);
++  }
++}
++
++@theme inline {
++  --color-frame: var(--atelier-frame);
++  --color-frame-control: var(--atelier-frame-control);
++  --color-frame-control-hover: var(--atelier-frame-control-hover);
++  --color-frame-selected: var(--atelier-frame-selected);
++}
++
++@media (width >= 48rem) {
++  [data-slot="sidebar-wrapper"]:has(> [data-slot="sidebar"][data-variant="inset"]) {
++    background-color: var(--atelier-frame);
++  }
++  [data-slot="sidebar"][data-variant="inset"] > [data-slot="sidebar-container"] {
++    padding: 0;
++  }
++  [data-slot="sidebar"][data-variant="inset"] [data-app-sidebar] {
++    --sidebar: var(--atelier-frame);
++    --sidebar-stage-fade: var(--atelier-frame);
++  }
++  [data-slot="sidebar"][data-variant="inset"] ~ [data-slot="sidebar-inset"] {
++    height: calc(100dvh - 2 * var(--atelier-frame-gap));
++    min-height: 0;
++    margin: var(--atelier-frame-gap) var(--atelier-frame-gap) var(--atelier-frame-gap) 0;
++    overflow: hidden;
++    border-radius: var(--radius-2xl);
++    box-shadow: var(--atelier-frame-ring);
++  }
++  [data-slot="sidebar"][data-variant="inset"][data-state="collapsed"]
++    ~ [data-slot="sidebar-inset"] {
++    margin-inline-start: var(--atelier-frame-gap);
++  }
++}
++
++/* Home's left rail (index and active Spaces) stays beside the cards as they scroll. The Ask box
++   and its fade sit over the cards column only, so the rail may use the window's full height: the
++   window less the frame, the page header and the rail's top and bottom room. Past that it scrolls
++   inside itself. The inline padding holds the rows' negative margins, so it never scrolls sideways. */
++@utility atelier-home-rail {
++  max-height: calc(100dvh - 2 * var(--atelier-frame-gap) - var(--workspace-topbar-height) - 4rem);
++  overflow-y: auto;
++  overscroll-behavior: contain;
++  scrollbar-width: thin;
++  margin-inline: -0.375rem;
++  padding-inline: 0.375rem;
++}
++
++/* ==== end Atelier ===================================================================== */
+diff --git a/apps/web/src/lib/utils.ts b/apps/web/src/lib/utils.ts
+index ae8a40c526..bb9d0882f9 100644
+--- a/apps/web/src/lib/utils.ts
++++ b/apps/web/src/lib/utils.ts
+@@ -11,7 +11,7 @@ import { m, type MessageResolver } from "../i18n/messages";
+ // treat text-2xs or bg-composer-seam-below as colors.
+ const twMerge = extendTailwindMerge({
+   extend: {
+-    theme: { text: ["2xs", "3xs", "4xs", "5xs"] },
++    theme: { text: ["2xs", "3xs", "4xs", "5xs", "meta", "body", "title", "display"] },
+     classGroups: { "bg-image": [{ bg: ["composer-seam-below", "composer-seam-above"] }] },
+   },
+ });
+diff --git a/apps/web/test/browserSetup.ts b/apps/web/test/browserSetup.ts
+index f6338eb8fa..2e41690547 100644
+--- a/apps/web/test/browserSetup.ts
++++ b/apps/web/test/browserSetup.ts
+@@ -19,6 +19,8 @@ declare module "vite-plus/test/browser" {
+ // Setup runs before those imports.
+ localStorage.clear();
+ sessionStorage.clear();
++// Atelier folds T3's thread list under "All threads", closed by default; T3's tests expect it open.
++localStorage.setItem("atelier:sidebar-all-threads-expanded", "true");
+ await Promise.all(
+   (await indexedDB.databases()).map(
+     ({ name }) =>

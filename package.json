@@ -1,0 +1,19 @@
+{
+  "name": "atelier-portable",
+  "version": "0.1.0",
+  "description": "A personalized Home, Desk, Spaces and Pulse for T3 Code. Unofficial.",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=24.15.0"
+  },
+  "scripts": {
+    "test": "node --test setup/test/*.test.mjs",
+    "doctor": "node atelier.mjs doctor",
+    "setup": "node atelier.mjs setup",
+    "demo": "node atelier.mjs demo",
+    "build": "node atelier.mjs build",
+    "start": "node atelier.mjs start",
+    "stop": "node atelier.mjs stop"
+  }
+}
