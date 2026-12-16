@@ -1,6 +1,9 @@
 // Home's layout (Ask box on the cards column, one-row Desk stand-in, no sideways scroll), the
 // index marking the card at the top, and the keyboard. Layout needs the app's CSS.
 import "~/index.css";
+import { minuteTick } from "@t3tools/client-runtime/clock";
+import { createFixtureSpaces, useFixtureSpacesWorld } from "../spaces/world";
+import { emptySweep } from "./sweep.logic";
 
 import { expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
@@ -199,6 +202,74 @@ function KeyboardHome({ onDone }: { onDone: (id: string) => void }) {
 }
 
 const focusedId = () => document.activeElement?.id ?? null;
+
+function EveningHome({ partial = false, target }: { partial?: boolean; target?: string }) {
+  const at = "2026-12-16T00:00:00Z";
+  const [spaces] = useState(() => createFixtureSpaces(Date.parse(at)));
+  const world = useFixtureSpacesWorld(spaces);
+  const sample = fixtureQueueCards(Date.parse(at))[0]!;
+  const items = ["first", "second", "later"].map((id) => {
+    const deadline = id === "later" ? null : "2026-12-16";
+    return {
+      ...testItem(id, <TestCard id={id} draft />),
+      deadline,
+      queue: { ...sample, id, deadline, asked_twice: false, kind: "action" as const },
+    };
+  });
+  return (
+    <Frame>
+      <HomeView
+        world={world}
+        items={items}
+        loading={false}
+        lastChecked={at}
+        target={target}
+        connection="online"
+        activeSpaces={[]}
+        onOpenSpace={() => {}}
+        onOpenAllSpaces={() => {}}
+        askBox={askBox}
+        sweep={{
+          unavailable: false,
+          brief: {
+            ...emptySweep,
+            at,
+            unavailable: partial ? ["Slack"] : [],
+            outcomes: [{ title: "Finish the report", cards: ["first", "second", "later"] }],
+          },
+          publish: () => {},
+        }}
+      />
+    </Frame>
+  );
+}
+
+it("keeps tomorrow out of Needs you and preserves drafts across folds and direct links", async () => {
+  using _clock = vi.spyOn(minuteTick, "getSnapshot").mockReturnValue("2026-12-16T00:05");
+  await page.viewport(1070, 900);
+  await using screen = await render(<EveningHome />);
+  await expect.element(screen.getByText("You’re caught up for today.")).toBeVisible();
+  await expect.element(screen.getByText("2 due tomorrow")).toBeVisible();
+  await userEvent.click(screen.getByRole("button", { name: /^All cards/ }));
+  const more = screen.getByRole("button", { name: /Finish the report/ });
+  await expect.element(more).toHaveAttribute("aria-expanded", "false");
+  const first = screen.getByRole("article", { name: "Card first" });
+  expect(first.element().getBoundingClientRect().top).toBeLessThan(425);
+  await userEvent.click(more);
+  const draft = screen.getByRole("textbox", { name: "Draft second" });
+  await userEvent.fill(draft, "keep me");
+  await userEvent.click(more);
+  await screen.rerender(<EveningHome target="second" />);
+  await expect.element(draft).toHaveValue("keep me");
+  await expect.element(more).toHaveAttribute("aria-expanded", "true");
+  await page.viewport(640, 900);
+  await vi.waitFor(() =>
+    expect(scrollBox().scrollWidth).toBeLessThanOrEqual(scrollBox().clientWidth),
+  );
+  await screen.rerender(<EveningHome partial />);
+  await expect.element(screen.getByText("Could not check Slack.")).toBeVisible();
+  await expect.element(screen.getByText("You’re caught up for today.")).not.toBeInTheDocument();
+});
 
 it("moves between cards with j and k, and e marks the selected card done", async () => {
   await page.viewport(1340, 900);

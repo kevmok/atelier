@@ -27,7 +27,9 @@ const upstream = "https://github.com/pingdotgg/t3code.git";
 const overlay = "apps/web/src/atelier";
 const defaultProfile = join(root, overlay, "profile.ts");
 const stampName = "atelier-source";
-export const sourceDir = join(cache, "t3-" + tag);
+// An older release may already have patched this Stable tag. Never layer patches.
+const patchId = createHash("sha256").update(readFileSync(patch)).digest("hex").slice(0, 16);
+export const sourceDir = join(cache, "t3-" + tag + "-" + patchId);
 
 function mkdirPrivate(dir) {
   mkdirSync(dir, { recursive: true, mode: 0o700 });

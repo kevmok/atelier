@@ -20,7 +20,7 @@ it("skips briefing requests in demo, in a browser, or without a relevant workflo
   expect(briefSections({ ...enabled, demo: true }, true, true)).toBeNull();
   expect(briefSections(enabled, false, true)).toBeNull();
   expect(briefSections({ demo: false, workflows: [] }, true, false)).toBeNull();
-  expect(briefSections({ demo: false, workflows: ["review", "triage"] }, true, true)).toBeNull();
+  expect(briefSections({ demo: false, workflows: ["review"] }, true, true)).toBeNull();
   expect(briefSections({ demo: false, workflows: ["follow-ups"] }, true, false)).toBeNull();
 });
 
@@ -53,4 +53,19 @@ it("syncs only explicit Slack waits and allows clearing the last one", () => {
   ]);
   expect(waitingEntries({ a: [local] })).toEqual([]);
   expect(waitingEntries({})).toEqual([]);
+});
+
+it("keeps triage evidence separate from newer meeting updates", () => {
+  const signals = [{ card: "a", state: "waiting" }];
+  const signalsAt = "2026-09-07T12:00:00Z";
+  const data = { ...snapshot, signals, signalsAt, unavailable: ["Inbox"] };
+  const section = (flow: string) => briefSections({ demo: false, workflows: [flow] }, true, false)!;
+  expect(readBrief(data, section("triage"))).toEqual({
+    ...emptySweep,
+    at,
+    signals,
+    signalsAt,
+    unavailable: ["Inbox"],
+  });
+  expect(readBrief(data, section("meetings")).signals).toBeUndefined();
 });

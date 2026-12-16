@@ -54,6 +54,12 @@ The app list tells the agent which connected tools it may use. Adding a name doe
 
 Each prompt runs once. Setup creates no schedules. Leave `sweepIntervalMinutes` at `0` for manual use. A nonzero value only tells Home when to flag a late refresh from a schedule you already have.
 
+The count on **Home** stays visible while you scroll through threads. Select **Home** to see what needs you. In **All cards**, expand an outcome to see the related steps. During the last hour of your workday, Home shows what remains and what’s due tomorrow. If a source check failed, Home shows the gap.
+
+## Update an existing installation
+
+Save your T3 drafts. In a clean checkout, run `git pull --ff-only`. For a demo, run `node atelier.mjs demo`. For a personal installation, run `node atelier.mjs start`, then `node atelier.mjs status` and `node atelier.mjs build`. Keep your existing profile and Docker volume. T3 reloads when the build replaces the frontend you’re using.
+
 ## Move to a new computer
 
 Clone this repository on the new computer. To reuse preferences, export them on the old one.

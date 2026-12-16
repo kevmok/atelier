@@ -59,11 +59,24 @@ export interface HomeGroup<T> {
 
 /** Cards in their groups, in group order, each group keeping the order the cards came in. */
 export function groupHomeCards<
-  T extends { readonly kind: HomeCardKind; readonly deadline: string | null },
->(items: ReadonlyArray<T>, nowMs: number): ReadonlyArray<HomeGroup<T>> {
+  T extends {
+    readonly kind: HomeCardKind;
+    readonly deadline: string | null;
+    readonly key?: string;
+  },
+>(
+  items: ReadonlyArray<T>,
+  nowMs: number,
+  overdue?: ReadonlySet<string>,
+): ReadonlyArray<HomeGroup<T>> {
   const byGroup = new Map<HomeGroupId, T[]>();
   for (const item of items) {
-    const id = item.kind === "thread" ? "agents" : deadlineGroup(item.deadline, nowMs);
+    const id =
+      item.kind === "thread"
+        ? "agents"
+        : item.key && overdue?.has(item.key)
+          ? "overdue"
+          : deadlineGroup(item.deadline, nowMs);
     const list = byGroup.get(id);
     if (list) list.push(item);
     else byGroup.set(id, [item]);

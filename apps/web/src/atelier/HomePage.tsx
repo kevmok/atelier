@@ -16,14 +16,14 @@ import {
   fixtureThreadShells,
 } from "./fixtures";
 import { DeskAskBox } from "./home/AskBox";
-import { spaceForCard, spaceForThread } from "./home/cardMeta.logic";
+import { spaceForThread } from "./home/cardMeta.logic";
 import { CardSpacesProvider } from "./home/cardParts";
-import { activeSpaceRows, cardAnchorId } from "./home/home.logic";
+import { activeSpaceRows, cardAnchorId, queueItem as queueRow } from "./home/home.logic";
 import { HomeView, type HomeCardItem } from "./home/HomeView";
 import { ThreadTriageProvider } from "./home/threadTriage";
 import { emptySweep, type Meeting } from "./home/sweep.logic";
-import { useSweep } from "./home/useSweep";
-import { useLastSweepCheck } from "./home/useLastSweepCheck";
+import type { useSweep } from "./home/useSweep";
+import { useLiveSweep } from "./home/LiveSweep";
 import { LiveNeedsYouCard, ShellNeedsYouCard } from "./LiveNeedsYouCard";
 import { selectLiveCardKeys, selectNeedsYou, type NeedsYouEntry } from "./needsYou.logic";
 import { NeedsYouCard, StatusIcon } from "./NeedsYouCard";
@@ -72,13 +72,7 @@ function threadItem(
 /** A queue card on Home, grouped by its deadline. */
 function queueItem(card: QueueCard, spaces: ReadonlyArray<Space>, view: ReactNode): HomeCardItem {
   return {
-    key: card.id,
-    queue: card,
-    anchorId: cardAnchorId(card.id),
-    title: card.title,
-    kind: card.kind,
-    deadline: card.deadline,
-    space: spaceForCard(card, spaces),
+    ...queueRow(card, spaces),
     icon: <QueueKindIcon kind={card.kind} />,
     card: view,
   };
@@ -109,8 +103,7 @@ function LiveHome({ target }: { target?: string | undefined }) {
   );
   const { env, sendToThread } = useLiveQueueEnv();
   const queueActions = useQueueCardActions(queueStore, queueApi, sendToThread);
-  const lastChecked = useLastSweepCheck();
-  const sweep = useSweep(connection === "online");
+  const { lastChecked, sweep } = useLiveSweep();
   return (
     <ThreadTriageProvider>
       <CardSpacesProvider spaces={world.spaces}>
@@ -195,6 +188,7 @@ function useSampleSweep(nowMs: number): ReturnType<typeof useSweep> {
   ];
   return {
     brief: { ...emptySweep, at: new Date(nowMs - 12 * 60_000).toISOString(), meetings },
+    unavailable: false,
     publish: undefined,
   };
 }

@@ -148,7 +148,11 @@ test("Home can save waits and the MCP update tool can only write briefing sectio
     },
   ];
   const outcomes = [{ title: "Label the bins", cards: ["queue:1"] }];
+  const signals = [{ card: "queue:1", state: "waiting" }];
+  const unavailable = ["Inbox"];
   const published = await call("update_home_brief", {
+    signals,
+    unavailable,
     meetings,
     outcomes,
     calendarUnavailable: false,
@@ -161,6 +165,9 @@ test("Home can save waits and the MCP update tool can only write briefing sectio
   assert.deepEqual(brief, {
     ...initial,
     at: published.at,
+    signalsAt: published.at,
+    signals,
+    unavailable,
     meetings,
     outcomes,
     calendarUnavailable: false,
@@ -169,6 +176,8 @@ test("Home can save waits and the MCP update tool can only write briefing sectio
   for (const args of [
     {},
     { meetings: [], waiting: [] },
+    { signals: [{ card: "queue:1", state: "done" }] },
+    { signalsAt: published.at },
     { outcomes: [], at: "2030-01-08T00:00:00Z" },
     { calendarUnavailable: true, unexpected: 1 },
     { meetings: [{ ...meetings[0], sampleNotes: "private" }] },

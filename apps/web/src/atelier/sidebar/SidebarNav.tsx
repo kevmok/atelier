@@ -5,7 +5,9 @@ import { useGT } from "gt-react";
 import { ActivityIcon, HouseIcon, LayoutGridIcon, type LucideIcon } from "lucide-react";
 
 import { useSidebarMobile } from "../../components/ui/sidebar";
+import { Tooltip, TooltipPopup, TooltipTrigger } from "../../components/ui/tooltip";
 import { cn } from "../../lib/utils";
+import { SHOW_NEEDS } from "../home/home.logic";
 import { isNavItemSelected, type SidebarNavItem } from "./sidebar.logic";
 
 /** One sidebar row: Atelier's nav, Needs me and Spaces share its hover, focus and press. */
@@ -19,7 +21,7 @@ const ITEMS: ReadonlyArray<{ id: SidebarNavItem; href: string; icon: LucideIcon 
 ];
 
 /** Home, Spaces and Pulse. The page you're on is filled. */
-export function SidebarNav() {
+export function SidebarNav({ needsCount = 0 }: { needsCount?: number }) {
   const gt = useGT();
   const navigate = useNavigate();
   const keepSamples = useFixtureRoute() && !profile.demo;
@@ -35,31 +37,51 @@ export function SidebarNav() {
       <ul className="flex flex-col gap-px">
         {ITEMS.map(({ id, href, icon: Icon }) => {
           const selected = isNavItemSelected(id, pathname);
+          const showCount = id === "home" && needsCount > 0;
+          const button = (
+            <button
+              type="button"
+              aria-current={selected ? "page" : undefined}
+              onClick={() => {
+                if (isMobile) setOpenMobile(false);
+                if (id === "home") window.dispatchEvent(new Event(SHOW_NEEDS));
+                // An href, so the Spaces index needs no generated route type to link here.
+                void navigate({ href: keepSamples ? `${href}?fixtures=1` : href });
+              }}
+              className={cn(
+                SIDEBAR_ROW_CLASS,
+                "h-8 gap-2.5 px-2",
+                selected && "bg-frame-selected hover:bg-frame-selected",
+              )}
+            >
+              <Icon
+                aria-hidden
+                className={cn(
+                  "size-4 shrink-0",
+                  selected ? "text-sidebar-foreground" : "text-sidebar-muted-foreground",
+                )}
+              />
+              <span className="truncate">{labels[id]}</span>
+              {showCount ? (
+                <span className="ms-auto inline-flex h-5 min-w-5 shrink-0 items-center justify-center rounded-full bg-attention px-1.5 text-xs font-semibold text-black tabular-nums">
+                  <span className="sr-only">
+                    {gt`Needs you`} {needsCount}
+                  </span>
+                  <span aria-hidden>{needsCount > 99 ? "99+" : needsCount}</span>
+                </span>
+              ) : null}
+            </button>
+          );
           return (
             <li key={id} className="list-none">
-              <button
-                type="button"
-                aria-current={selected ? "page" : undefined}
-                onClick={() => {
-                  if (isMobile) setOpenMobile(false);
-                  // An href, so the Spaces index needs no generated route type to link here.
-                  void navigate({ href: keepSamples ? `${href}?fixtures=1` : href });
-                }}
-                className={cn(
-                  SIDEBAR_ROW_CLASS,
-                  "h-8 gap-2.5 px-2",
-                  selected && "bg-frame-selected hover:bg-frame-selected",
-                )}
-              >
-                <Icon
-                  aria-hidden
-                  className={cn(
-                    "size-4 shrink-0",
-                    selected ? "text-sidebar-foreground" : "text-sidebar-muted-foreground",
-                  )}
-                />
-                <span className="truncate">{labels[id]}</span>
-              </button>
+              {id === "home" ? (
+                <Tooltip disabled={!showCount}>
+                  <TooltipTrigger render={button} />
+                  <TooltipPopup side="right">{gt`Open Needs you`}</TooltipPopup>
+                </Tooltip>
+              ) : (
+                button
+              )}
             </li>
           );
         })}

@@ -4,9 +4,12 @@
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/models";
 
 import type { Space } from "../spaces/model";
+import type { QueueCard } from "../queue/model";
+import { spaceForCard } from "./cardMeta.logic";
 import { spaceMembers, threadActivity } from "../spaces/spaces.logic";
 
 export type DayPart = "morning" | "afternoon" | "evening";
+export const SHOW_NEEDS = "atelier:show-needs";
 
 /** Local hour (0 to 23) to the greeting's part of the day. Late night still reads as evening. */
 export function dayPart(hour: number): DayPart {
@@ -113,4 +116,18 @@ export function activeSpaceRows(
 /** The DOM id Home's index scrolls to; ids from the wire are made safe for a selector. */
 export function cardAnchorId(key: string): string {
   return `atelier-card-${key.replace(/[^A-Za-z0-9_-]/g, "_")}`;
+}
+
+export function queueItem(card: QueueCard, spaces: readonly Space[]) {
+  return {
+    key: card.id,
+    queue: card,
+    anchorId: cardAnchorId(card.id),
+    title: card.title,
+    kind: card.kind,
+    deadline: card.deadline,
+    space: spaceForCard(card, spaces),
+    icon: null,
+    card: null,
+  };
 }

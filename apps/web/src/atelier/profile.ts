@@ -6,6 +6,7 @@ export interface AtelierProfile {
   timeZone: string;
   workdayStart: number;
   workdayEnd: number;
+  reviewHour?: number;
   workdays: number[];
   integrations: string[];
   workflows: string[];

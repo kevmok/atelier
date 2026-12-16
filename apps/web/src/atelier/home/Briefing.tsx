@@ -9,7 +9,7 @@ import {
   DialogPanel,
 } from "~/components/ui/dialog";
 import { request } from "../queue/api";
-import { centralDate, addDays, deadlineSortMs } from "../queue/time.logic";
+import { centralDate } from "../queue/time.logic";
 import { MeetingPrep, type useMeetingVisibility } from "./MeetingPrep";
 import { isLive } from "./meetingPrep.logic";
 import { formatMeetingDate } from "../spaces/meetings/meetings.logic";
@@ -18,7 +18,7 @@ import type { HomeCardItem } from "./HomeView";
 import { Guide, Planner, type HomeDialog } from "./Guidance";
 import type { View } from "./plan.logic";
 import { tomorrowChoices } from "./sweep.logic";
-import type { groupRelated, Day } from "./plan.logic";
+import { isEvening, type groupRelated, type Day } from "./plan.logic";
 
 interface ListProps {
   items: readonly HomeCardItem[];
@@ -114,7 +114,15 @@ interface Props extends ListProps {
   now: number;
 }
 
-function Review({ day, items, jump, online, world, setTomorrow }: Props) {
+function Review({
+  day,
+  items,
+  jump,
+  online,
+  world,
+  setTomorrow,
+  incomplete,
+}: Props & { incomplete: boolean }) {
   const gt = useGT();
   const choices = tomorrowChoices(items, day);
   const reasons: Record<string, string> = {
@@ -161,19 +169,19 @@ function Review({ day, items, jump, online, world, setTomorrow }: Props) {
       current = false;
     };
   }, [online, world.fixtures, day.today]);
-  const tomorrow = addDays(day.today, 1);
-  const due = items.filter((i) => {
-    const ms = deadlineSortMs(i.deadline);
-    return Number.isFinite(ms) && centralDate(ms) === tomorrow;
-  });
   const sections = [
     { key: "open", label: <T>Still needs you</T>, rows: items.filter((i) => day.needs.has(i.key)) },
     { key: "waiting", label: <T>Waiting</T>, rows: items.filter((i) => day.pending.has(i.key)) },
-    { key: "due", label: <T>Due tomorrow</T>, rows: due },
+    { key: "due", label: <T>Due tomorrow</T>, rows: day.dueTomorrow },
   ];
   return (
     <div className="flex flex-col gap-3">
-      {choices.length || day.next.length ? (
+      {incomplete ? (
+        <p role="status" className="text-sm text-warning-foreground">
+          <T>Some sources could not be checked. This review may be incomplete.</T>
+        </p>
+      ) : null}
+      {(!incomplete && choices.length) || day.next.length ? (
         <section className="border-b pb-3">
           <h3 className="mb-2 font-medium">
             <T>Tomorrow’s focus</T> · {day.next.length}/3
@@ -232,14 +240,16 @@ function Review({ day, items, jump, online, world, setTomorrow }: Props) {
       ) : (
         <T>No completed cards today.</T>
       )}
-      {sections.map((s) => (
-        <section key={s.key} className="border-t pt-3">
-          <h3 className="mb-1 font-medium">
-            {s.label} · {s.rows.length}
-          </h3>
-          <Links items={s.rows} jump={jump} />
-        </section>
-      ))}
+      {sections
+        .filter((s) => s.rows.length)
+        .map((s) => (
+          <section key={s.key} className="border-t pt-3">
+            <h3 className="mb-1 font-medium">
+              {s.label} · {s.rows.length}
+            </h3>
+            <Links items={s.rows} jump={jump} />
+          </section>
+        ))}
     </div>
   );
 }
@@ -268,7 +278,7 @@ export function Briefing(
         <button
           type="button"
           onClick={() => setMode("prep")}
-          className="w-full min-w-0 border-s-2 border-foreground/30 ps-3 text-start text-sm hover:underline"
+          className="hidden w-full min-w-0 border-s-2 border-foreground/30 ps-3 text-start text-sm hover:underline @5xl:block"
         >
           <span className="block text-xs text-muted-foreground tabular-nums">
             {isLive(props.day.meetings[0], props.now) ? <T>In progress</T> : <T>Up next</T>} ·{" "}
@@ -277,7 +287,18 @@ export function Briefing(
           <span className="block font-medium wrap-anywhere">{props.day.meetings[0].title}</span>
         </button>
       ) : null}
-      {promptKind !== "plan" && props.items.some((i) => i.queue) ? (
+      {isEvening(props.now) ? (
+        <Button
+          size="sm"
+          variant={props.incomplete || props.day.next.length ? "outline" : "default"}
+          onClick={() => setMode("review")}
+        >
+          <T>Daily review</T>
+        </Button>
+      ) : null}
+      {promptKind !== "plan" &&
+      props.items.some((i) => i.queue) &&
+      (!isEvening(props.now) || props.day.pins.length > 0) ? (
         <Button variant="outline" size="sm" onClick={() => setMode("plan")}>
           {props.day.pins.length ? <T>Edit focus</T> : <T>Plan my day</T>}
         </Button>
@@ -287,7 +308,7 @@ export function Briefing(
           <T>Meeting prep</T>
         </Button>
       ) : null}
-      {promptKind !== "evening" ? (
+      {!isEvening(props.now) ? (
         <Button variant="outline" size="sm" onClick={() => setMode("review")}>
           <T>Daily review</T>
         </Button>
@@ -343,15 +364,13 @@ export function Briefing(
 export function Related({
   groups,
   onSelect,
-  expanded,
 }: {
   groups: ReturnType<typeof groupRelated>;
   onSelect: (key: string) => void;
-  expanded: boolean;
 }) {
   if (!groups.length) return null;
   return (
-    <details open={expanded} className="min-w-0 text-sm">
+    <details className="min-w-0 text-sm">
       <summary className="cursor-pointer text-muted-foreground">
         <T>Related work</T> · {groups.length}
       </summary>

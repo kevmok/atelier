@@ -129,6 +129,10 @@ test("each workflow gets the approved app list and keeps private priorities out 
   assert.doesNotMatch(prompt(p, "follow-ups"), /Slack|update_home_brief/);
   assert.match(prompt({ ...p, integrations: ["slack"] }, "follow-ups"), /Slack replies/);
   assert.match(prompt({ ...p, workflows: ["triage"] }, "triage"), /list_recent_dismissals/);
+  const triage = prompt({ ...p, workflows: ["triage"] }, "triage");
+  assert.match(triage, /signals as a list/);
+  assert.match(triage, /unavailable/);
+  assert.match(triage, /Wait for approval/);
   assert.match(prompt({ ...p, integrations: [] }, "follow-ups"), /Use no external apps/);
   const browser = frontendSettings(p, false);
   assert.equal(browser.timeZone, "Asia/Kathmandu");

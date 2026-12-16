@@ -4,7 +4,7 @@ import { resolveThreadListRowStatus } from "@t3tools/client-runtime/state/thread
 import * as Schema from "effect/Schema";
 import { classifySourceLink, normalizeThreadId } from "../queue/links.logic";
 import { addDays, centralDate, deadlineSortMs, profileParts } from "../queue/time.logic";
-import { deadlineGroup } from "./groups.logic";
+import { deadlineGroup, groupHomeCards, type HomeGroup } from "./groups.logic";
 import type { HomeCardItem } from "./HomeView";
 
 import { isLive, meetingList } from "./meetingPrep.logic";
@@ -48,7 +48,7 @@ export function sweepOverdue(last: string | null, now: number, schedule: SweepSc
     if (!workdays.includes((weekday + 7 - back) % 7)) continue;
     const limit = back ? end - 1 : Math.min(end - 1, hour * 60 + minute);
     if (limit < start) continue;
-    if (!last || !Number.isFinite(Date.parse(last))) return true;
+    if (!last || !Number.isFinite(Date.parse(last)) || Date.parse(last) > now + 60000) return true;
     const expectedDate = addDays(centralDate(cutoff), -back);
     const expectedMinute = start + Math.floor((limit - start) / interval) * interval;
     const checked = Date.parse(last);
@@ -58,6 +58,13 @@ export function sweepOverdue(last: string | null, now: number, schedule: SweepSc
     return parts.hour * 60 + parts.minute < expectedMinute;
   }
   return false;
+}
+
+export function isEvening(now: number) {
+  const { hour, weekday } = profileParts(now);
+  return (
+    profile.workdays.includes(weekday) && hour >= (profile.reviewHour ?? profile.workdayEnd - 1)
+  );
 }
 
 export function handoffStatus(thread: EnvironmentThreadShell | undefined, at: number) {
@@ -89,6 +96,11 @@ export function buildDay(
   const people: { person: string; date: string; id: string; reply?: string | undefined }[] = [];
   const pending = new Set<string>();
   const needs = new Set<string>();
+  const overdue = new Set<string>();
+  const optional = new Set<string>();
+  const tomorrow = addDays(today, 1);
+  const dueTomorrow: HomeCardItem[] = [];
+  const signals = new Map(sweep.signals?.map((s) => [s.card, s.state]));
 
   const handoffs = new Map<string, ReturnType<typeof handoffStatus>>();
   const byThread = new Map<string, EnvironmentThreadShell | null>();
@@ -123,37 +135,58 @@ export function buildDay(
     const thread = id ? byThread.get(id) : null;
     const status = handoffStatus(thread ?? undefined, handoff?.at ?? Number.POSITIVE_INFINITY);
     if (handoff || (id && status === "running")) handoffs.set(item.key, status);
+    // A sweep can flag a late status update even when Linear provides no calendar date.
+    const signal =
+      card && Date.parse(card.updated_at) <= Date.parse(sweep.signalsAt ?? sweep.at)
+        ? signals.get(item.key)
+        : undefined;
     const group = deadlineGroup(item.deadline, now);
-    const due = group === "overdue" || group === "today";
+    const late = group === "overdue" || (group === "none" && signal === "overdue");
+    if (late) overdue.add(item.key);
+    const due = late || group === "today";
+    const dueMs = deadlineSortMs(item.deadline);
+    if (Number.isFinite(dueMs) && centralDate(dueMs) === tomorrow) dueTomorrow.push(item);
+    if (signal === "optional" && !due && !card?.asked_twice && card?.urgency !== "urgent")
+      optional.add(item.key);
     const agentWaiting = handoff && status === "running";
     const bringBack = changed || (handoff && !agentWaiting);
-    if (waits.length || agentWaiting) pending.add(item.key);
+    if (waits.length || agentWaiting || signal === "waiting") pending.add(item.key);
 
     if (
       item.kind === "thread" ||
       bringBack ||
-      (!pending.has(item.key) &&
+      (!waits.length &&
+        !agentWaiting &&
         (due ||
-          item.kind === "ask" ||
-          item.kind === "unsent_draft" ||
           card?.urgency === "urgent" ||
-          card?.urgency === "high" ||
-          prep.includes(item) ||
-          card?.asked_twice))
+          card?.asked_twice ||
+          (signal !== "waiting" &&
+            !optional.has(item.key) &&
+            (item.kind === "ask" ||
+              item.kind === "unsent_draft" ||
+              (!item.deadline && card?.urgency === "high")))))
     )
       needs.add(item.key);
-    if (item.space && (group === "overdue" || status === "blocked" || changed)) {
+    if (item.space && (late || status === "blocked" || changed)) {
       const key = item.space.id;
       risks.set(key, { name: item.space.name, count: (risks.get(key)?.count ?? 0) + 1 });
     }
   }
   people.sort((a, b) => Number(!!b.reply) - Number(!!a.reply) || a.date.localeCompare(b.date));
+  dueTomorrow.sort((a, b) => deadlineSortMs(a.deadline) - deadlineSortMs(b.deadline));
+  const firstTomorrow =
+    items.find((item) => item.key === next[0]) ??
+    dueTomorrow.find((item) => !pending.has(item.key) && !optional.has(item.key));
   return {
     today,
     pins,
     next,
     pending,
     needs,
+    overdue,
+    optional,
+    dueTomorrow,
+    firstTomorrow,
     handoffs,
     risks,
     prep,
@@ -212,7 +245,9 @@ export function groupRelated(items: readonly HomeCardItem[], outcomes: Sweep["ou
   const used = new Set<string>();
   const result = [];
   for (const outcome of outcomes) {
-    const rows = items.filter((i) => i.queue && outcome.cards.includes(i.key) && !used.has(i.key));
+    const rows = items
+      .filter((i) => i.queue && outcome.cards.includes(i.key) && !used.has(i.key))
+      .sort((a, b) => outcome.cards.indexOf(a.key) - outcome.cards.indexOf(b.key));
     if (rows.length < 2 || !outcome.title.trim()) continue;
     for (const row of rows) used.add(row.key);
     result.push({ key: "outcome:" + rows[0]!.key, label: outcome.title, items: rows });
@@ -223,16 +258,54 @@ export function groupRelated(items: readonly HomeCardItem[], outcomes: Sweep["ou
     for (const row of rows) used.add(row.key);
     result.push({ key, label: bucket.label, items: rows });
   }
-  const spaces = new Map<string, HomeCardItem[]>();
-  for (const item of items) {
-    if (!item.space || used.has(item.key)) continue;
-    const rows = spaces.get(item.space.id) ?? [];
-    rows.push(item);
-    spaces.set(item.space.id, rows);
+  return result;
+}
+
+export interface CardSection extends HomeGroup<HomeCardItem> {
+  key: string;
+  outcome?: { label: string; total: number; expanded: boolean };
+}
+
+// Only an explicit outcome can fold cards. A Space or a shared thread alone is a filter.
+export function cardSections(
+  rows: readonly HomeCardItem[],
+  day: Day,
+  now: number,
+  outcomes: ReturnType<typeof groupRelated>,
+  expanded: ReadonlySet<string>,
+): CardSection[] {
+  const groups = groupHomeCards(rows, now, day.overdue);
+  const byCard = new Map<string, (typeof outcomes)[number]>();
+  for (const group of outcomes) {
+    if (!group.key.startsWith("outcome:")) continue;
+    for (const item of group.items) byCard.set(item.key, group);
   }
-  for (const [key, rows] of spaces)
-    if (rows.length > 1)
-      result.push({ key: "space:" + key, label: rows[0]!.space!.name, items: rows });
+  const result: CardSection[] = [];
+  const seen = new Set<string>();
+  for (const group of groups) {
+    const standalone = group.items.filter((item) => !byCard.has(item.key));
+    if (standalone.length) result.push({ key: group.id, id: group.id, items: standalone });
+    for (const row of group.items) {
+      const outcome = byCard.get(row.key);
+      if (!outcome || seen.has(outcome.key)) continue;
+      seen.add(outcome.key);
+      const ordered = outcome.items.toSorted(
+        (a, b) =>
+          Number(day.needs.has(b.key)) - Number(day.needs.has(a.key)) ||
+          Number(day.pending.has(a.key)) - Number(day.pending.has(b.key)) ||
+          Number(day.optional.has(a.key)) - Number(day.optional.has(b.key)) ||
+          Number(day.overdue.has(b.key)) - Number(day.overdue.has(a.key)) ||
+          deadlineSortMs(a.deadline) - deadlineSortMs(b.deadline),
+      );
+      const open = expanded.has(outcome.key);
+      result.push({
+        key: outcome.key,
+        id: group.id,
+        outcome: { label: outcome.label, total: ordered.length, expanded: open },
+        items: open ? ordered : ordered.slice(0, 1),
+      });
+    }
+  }
   return result;
 }
 
@@ -254,7 +327,7 @@ function priority(item: HomeCardItem, day: Day, now: number): (typeof priorityOr
   const status = day.handoffs.get(item.key);
   if (status === "blocked" || status === "review") return status;
   const group = deadlineGroup(item.deadline, now);
-  if (group === "overdue") return "late";
+  if (day.overdue.has(item.key)) return "late";
   if (item.queue?.urgency === "urgent") return "urgent";
   if (day.people.some((w) => w.id === item.key && (w.reply || w.date <= day.today)))
     return "follow";
@@ -271,9 +344,7 @@ export function focusChoices(items: readonly HomeCardItem[], day: Day, now: numb
   const rows = items
     .filter((item) => item.queue)
     .map((item) => {
-      const waiting =
-        day.handoffs.get(item.key) === "running" ||
-        (day.pending.has(item.key) && !day.needs.has(item.key));
+      const waiting = day.pending.has(item.key) && !day.needs.has(item.key);
       return { item, waiting, reason: priority(item, day, now) };
     })
     .toSorted(
@@ -284,7 +355,7 @@ export function focusChoices(items: readonly HomeCardItem[], day: Day, now: numb
         (b.item.queue?.score ?? 0) - (a.item.queue?.score ?? 0),
     );
   const suggestions = rows
-    .filter((row) => !row.waiting && row.reason !== "other")
+    .filter((row) => !row.waiting && day.needs.has(row.item.key) && row.reason !== "other")
     .slice(0, 3)
     .map((row) => row.item.key);
   return { rows, suggestions };
@@ -306,24 +377,13 @@ export function nextPrompt(items: readonly HomeCardItem[], day: Day, now: number
   const person = day.people.find((w) => w.reply || w.date <= day.today);
   const item = person && items.find((i) => i.key === person.id);
   if (person && item) return { kind: "follow", person, item } as const;
-  const { hour, weekday } = profileParts(now);
-  if (profile.workdays.includes(weekday) && hour >= profile.workdayEnd - 1)
-    return day.next.length ? null : ({ kind: "evening" } as const);
+  if (isEvening(now)) return day.next.length ? null : ({ kind: "evening" } as const);
   if (day.pins.length) return { kind: "focus" } as const;
-  if (
-    items.some(
-      (i) =>
-        i.queue &&
-        day.handoffs.get(i.key) !== "running" &&
-        (!day.pending.has(i.key) || day.needs.has(i.key)),
-    )
-  )
+  if (items.some((i) => i.queue && day.needs.has(i.key)))
     return {
       kind: "plan",
       meetings: day.meetings.filter((m) => centralDate(Date.parse(m.start)) === day.today).length,
-      overdue: items.filter(
-        (i) => i.queue && day.needs.has(i.key) && deadlineGroup(i.deadline, now) === "overdue",
-      ).length,
+      overdue: day.overdue.size,
     } as const;
   return null;
 }

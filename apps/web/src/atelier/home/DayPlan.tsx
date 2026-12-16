@@ -199,6 +199,21 @@ function Tools({ card, plan, save, day, publish, fixtures }: Controls & { card: 
               : gt`Follow up ${{ date: waits.map((w) => w.date).sort()[0]! }}`}
         </span>
       ) : null}
+      {day.optional.has(id) ? (
+        <span>
+          <T>Optional</T>
+        </span>
+      ) : null}
+      {day.pending.has(id) && !waits.length && !label ? (
+        <span>
+          <T>Waiting for an update</T>
+        </span>
+      ) : null}
+      {day.overdue.has(id) && !card.deadline ? (
+        <span className="font-medium text-warning-foreground">
+          <T>Overdue</T>
+        </span>
+      ) : null}
       {label ? <span className="font-medium text-foreground">{label}</span> : null}
       {plan.handoffs[id] ? (
         <button

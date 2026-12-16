@@ -5,15 +5,20 @@
 
 import { profile } from "../profile";
 import { T, useGT, useMessages } from "gt-react";
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { ChevronDownIcon } from "lucide-react";
+import { useEffect, useEffectEvent, useRef, useState, type ReactNode } from "react";
 
 import { Button } from "~/components/ui/button";
 import type { SpacesWorld } from "../spaces/world";
 import type { QueueConnection } from "../queue/store";
-import { addDays, profileParts } from "../queue/time.logic";
+import { addDays, centralDate, profileParts } from "../queue/time.logic";
 import type { QueueCard } from "../queue/model";
 import {
   buildDay,
+  cardSections,
+  isEvening,
+  type CardSection,
+  type Day,
   groupRelated,
   inView as matchesView,
   sweepOverdue,
@@ -37,17 +42,15 @@ import { Glyph } from "../ui";
 import { CaptureBox } from "../work/CaptureBox";
 import { useCardsInView } from "./cardsInView";
 import {
-  groupHomeCards,
   homeFilterChips,
   matchesHomeFilter,
   resolveHomeFilter,
   type HomeCardKind,
   type HomeFilter,
   type HomeFilterChip,
-  type HomeGroup,
   type HomeGroupId,
 } from "./groups.logic";
-import { dayPart, readySummaryText, type ActiveSpaceRow } from "./home.logic";
+import { dayPart, readySummaryText, SHOW_NEEDS, type ActiveSpaceRow } from "./home.logic";
 import { isInPopup } from "./homeKeys";
 import { ShortcutsDialog, ShortcutsHint, useHomeShortcuts } from "./HomeShortcuts";
 
@@ -113,7 +116,53 @@ function Greeting() {
   );
 }
 
+function EveningSummary({ day, jump }: { day: Day; jump: (item: HomeCardItem) => void }) {
+  const gt = useGT();
+  const count = day.needs.size;
+  const remaining = day.meetings.filter(
+    (m) => centralDate(Date.parse(m.start)) === day.today,
+  ).length;
+  const tomorrow = day.dueTomorrow.length;
+  const first = day.firstTomorrow;
+  return (
+    <div className="min-w-0">
+      <p role="status" className="font-medium text-foreground">
+        {count
+          ? count === 1
+            ? gt`1 item still needs you.`
+            : gt`${{ count }} items still need you.`
+          : day.overdue.size
+            ? gt`Waiting on overdue work.`
+            : remaining
+              ? gt`No decisions left today.`
+              : gt`You’re caught up for today.`}
+      </p>
+      <p className="mt-0.5 flex flex-wrap gap-x-3 text-sm">
+        {day.overdue.size ? (
+          <span className="text-warning-foreground">{gt`${{ count: day.overdue.size }} overdue`}</span>
+        ) : null}
+        {remaining ? (
+          <span>
+            {remaining === 1 ? gt`1 meeting left` : gt`${{ count: remaining }} meetings left`}
+          </span>
+        ) : null}
+        <span>{tomorrow ? gt`${{ count: tomorrow }} due tomorrow` : gt`Nothing due tomorrow`}</span>
+      </p>
+      {first ? (
+        <button
+          type="button"
+          onClick={() => jump(first)}
+          className="mt-1 line-clamp-2 min-h-7 max-w-full rounded-md text-start text-sm text-foreground wrap-anywhere underline decoration-border underline-offset-4 hover:decoration-foreground pointer-coarse:min-h-11"
+        >
+          {gt`Up first tomorrow · ${{ title: first.title }}`}
+        </button>
+      ) : null}
+    </div>
+  );
+}
+
 function Summary({
+  evening,
   prompt,
   count,
   loading,
@@ -122,6 +171,7 @@ function Summary({
   incomplete,
 }: {
   prompt: ReturnType<typeof usePrompt>;
+  evening: ReactNode;
   incomplete: boolean;
   count: number;
   loading: boolean;
@@ -137,19 +187,21 @@ function Summary({
       : formatRelativeTimeLabel(lastChecked, Date.parse(`${nowMinute}:00.000Z`), resolve);
   return (
     <div className="flex flex-col gap-1 text-title text-muted-foreground">
-      <p className="text-pretty wrap-anywhere">
-        {prompt
-          ? prompt.text
-          : incomplete
-            ? gt`The queue may be incomplete.`
-            : loading && count === 0
-              ? gt`Looking for what needs you…`
-              : readySummaryText(count, {
-                  none: gt`Nothing needs you right now.`,
-                  one: (word) => gt`${{ word }} thing is ready for you.`,
-                  other: (word) => gt`${{ word }} things are ready for you.`,
-                })}
-      </p>
+      {evening ?? (
+        <p className="text-pretty wrap-anywhere">
+          {prompt
+            ? prompt.text
+            : incomplete
+              ? gt`The queue may be incomplete.`
+              : loading && count === 0
+                ? gt`Looking for what needs you…`
+                : readySummaryText(count, {
+                    none: gt`Nothing needs you right now.`,
+                    one: (word) => gt`${{ word }} thing is ready for you.`,
+                    other: (word) => gt`${{ word }} things are ready for you.`,
+                  })}
+        </p>
+      )}
       {prompt ? (
         <div className="mt-1 mb-1">
           <Button size="sm" onClick={prompt.run}>
@@ -194,7 +246,7 @@ function HomeIndex({
   expanded,
   onExpandedChange,
 }: {
-  groups: ReadonlyArray<HomeGroup<HomeCardItem>>;
+  groups: readonly CardSection[];
   activeKey: string | null;
   expanded: boolean;
   onExpandedChange: (expanded: boolean) => void;
@@ -216,22 +268,28 @@ function HomeIndex({
   const total = groups.reduce((sum, group) => sum + group.items.length, 0);
   if (total === 0) return null;
   const hidden = total - INDEX_LIMIT;
-  const shown: Array<HomeGroup<HomeCardItem>> = [];
+  const shown: CardSection[] = [];
   let room = expanded || hidden <= 0 ? total : INDEX_LIMIT;
   for (const group of groups) {
     if (room <= 0) break;
     const items = group.items.slice(0, room);
     room -= items.length;
-    shown.push({ id: group.id, items });
+    shown.push({ ...group, items });
   }
   return (
     <nav aria-label={gt`Ready for you`} className="flex flex-col gap-3">
       {shown.map((group) => (
-        <div key={group.id} className="flex flex-col gap-1">
-          <p id={`atelier-index-${group.id}`} className="text-xs text-muted-foreground">
-            {groupLabel(group.id)}
+        <div key={group.key} className="flex flex-col gap-1">
+          <p
+            id={`atelier-index-${group.key}`}
+            className="text-xs wrap-anywhere text-muted-foreground"
+          >
+            {group.outcome?.label ?? groupLabel(group.id)}
           </p>
-          <ul aria-labelledby={`atelier-index-${group.id}`} className="-mx-1.5 flex flex-col gap-1">
+          <ul
+            aria-labelledby={`atelier-index-${group.key}`}
+            className="-mx-1.5 flex flex-col gap-1"
+          >
             {group.items.map((item) => {
               const active = item.key === activeKey;
               return (
@@ -310,7 +368,7 @@ function FilterChips({
   chips: ReadonlyArray<HomeFilterChip<Space>>;
   filter: HomeFilter;
   onFilter: (filter: HomeFilter) => void;
-  onShortcuts: () => void;
+  onShortcuts?: () => void;
 }) {
   const gt = useGT();
   const kindLabel = useKindLabel();
@@ -349,43 +407,73 @@ function FilterChips({
             })
           : null}
       </div>
-      {/* The chips' height, so the hint sits on their first line's center. */}
-      <div className="flex h-8 shrink-0 items-center sm:h-7">
-        <ShortcutsHint onOpen={onShortcuts} />
-      </div>
+      {onShortcuts ? <ShortcutsHint onOpen={onShortcuts} /> : null}
     </div>
   );
 }
 
-/** One due-date group: a small heading with its count, then its cards (filtered ones stay mounted). */
-function CardGroup({
-  group,
-  shown,
+function CardList({
+  sections,
+  items,
+  toggle,
   slotRef,
 }: {
-  group: HomeGroup<HomeCardItem>;
-  shown: (item: HomeCardItem) => boolean;
+  sections: readonly CardSection[];
+  items: readonly HomeCardItem[];
+  toggle: (key: string) => void;
   slotRef: (node: HTMLElement | null) => (() => void) | undefined;
 }) {
+  const gt = useGT();
   const groupLabel = useGroupLabel();
-  const count = group.items.filter(shown).length;
-  const headingId = `atelier-group-${group.id}`;
-  return (
-    <section aria-labelledby={headingId} hidden={count === 0} className="flex flex-col gap-3">
-      <h2 id={headingId} className="flex items-baseline gap-2 text-sm text-muted-foreground">
-        <span>{groupLabel(group.id)}</span>
-        <span className="tabular-nums">{count}</span>
-      </h2>
-      <div className="flex flex-col gap-4">
-        {group.items.map((item) => (
-          // Hidden, not unmounted, while filtered out: an edited draft keeps its edits.
-          <div key={item.key} ref={slotRef} data-home-card={item.key} hidden={!shown(item)}>
-            {item.card}
-          </div>
-        ))}
+  // Keep all cards as keyed siblings. Changing views, dates or groups must preserve draft edits.
+  const visible = new Set<string>();
+  const rows: ReactNode[] = [];
+  for (const section of sections) {
+    const outcome = section.outcome;
+    rows.push(
+      <h2 key={"heading:" + section.key} className="min-w-0 text-sm text-muted-foreground">
+        {outcome ? (
+          <button
+            type="button"
+            aria-expanded={outcome.expanded}
+            onClick={() => toggle(section.key)}
+            className="flex min-h-8 w-full items-center gap-3 rounded-md text-start hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset pointer-coarse:min-h-11"
+          >
+            <span className="min-w-0 flex-1 font-medium text-foreground wrap-anywhere">
+              {outcome.label}
+            </span>
+            <span className="shrink-0 tabular-nums">
+              {outcome.expanded
+                ? gt`Show next only`
+                : gt`Show ${{ count: outcome.total - 1 }} more`}
+            </span>
+            <ChevronDownIcon
+              aria-hidden
+              className={cn("size-4 shrink-0", outcome.expanded && "rotate-180")}
+            />
+          </button>
+        ) : (
+          <span className="flex items-baseline gap-2">
+            {groupLabel(section.id)}
+            <span className="tabular-nums">{section.items.length}</span>
+          </span>
+        )}
+      </h2>,
+    );
+    for (const item of section.items) {
+      visible.add(item.key);
+      rows.push(slot(item, false));
+    }
+  }
+  for (const item of items) if (!visible.has(item.key)) rows.push(slot(item, true));
+  function slot(item: HomeCardItem, hidden: boolean) {
+    return (
+      <div key={"card:" + item.key} ref={slotRef} data-home-card={item.key} hidden={hidden}>
+        {item.card}
       </div>
-    </section>
-  );
+    );
+  }
+  return <div className="flex min-w-0 flex-col gap-3">{rows}</div>;
 }
 
 function ActiveSpaces({
@@ -534,7 +622,7 @@ export function HomeView({
   const scrollRef = useRef<HTMLDivElement>(null);
   const nowMinute = useNowMinute();
   const now = Date.parse(`${nowMinute}:00.000Z`);
-  const groups = groupHomeCards(items, now);
+
   const controls = useDayPlan(world?.fixtures ?? true);
   const [hiddenMeetings, setHiddenMeetings] = useMeetingVisibility(world?.fixtures ?? true);
   const day = buildDay(
@@ -548,7 +636,17 @@ export function HomeView({
   const [view, setView] = useState<View>(world && !target ? "needs" : "all");
   const offline = connection === "offline";
   const stale = !world?.fixtures && connection === "online" && sweepOverdue(lastChecked, now);
-  const incomplete = offline || stale || connection === "connecting";
+  const missingBrief =
+    world && !world.fixtures && (sweep?.unavailable || sweepOverdue(day.sweep.at, now));
+  const gaps = [
+    ...new Set([
+      ...(day.sweep.unavailable ?? []),
+      ...(day.sweep.calendarUnavailable ? [gt`Calendar`] : []),
+    ]),
+  ];
+  const incomplete =
+    offline || stale || connection === "connecting" || !!missingBrief || gaps.length > 0;
+  const evening = world && !loading && !incomplete && isEvening(now);
   const labels = {
     needs: gt`Needs you`,
     focus: gt`Focus`,
@@ -564,28 +662,47 @@ export function HomeView({
     chooseFilter(value);
   }
   const filter = resolveHomeFilter(chosenFilter, chips);
-  const related =
-    world && (view === "all" || view === "needs")
-      ? groupRelated(
-          candidates.filter((i) => matchesHomeFilter(i, filter)),
-          day.sweep.outcomes,
-        ).filter((g) => view === "all" || g.key.startsWith("outcome:"))
-      : [];
-  const selected = related.find((g) => g.key === relatedKey);
-  const shown = (item: HomeCardItem) =>
-    matchesView(view, day, item.key) &&
-    matchesHomeFilter(item, filter) &&
-    (!selected || selected.items.includes(item));
+  const filtered = candidates.filter((i) => matchesHomeFilter(i, filter));
+  const related = world && view === "all" ? groupRelated(filtered, day.sweep.outcomes) : [];
+  const sources = related.filter((g) => !g.key.startsWith("outcome:"));
+  const selected = sources.find((g) => g.key === relatedKey);
+  const [expanded, setExpanded] = useState<ReadonlySet<string>>(() => new Set());
+  const [reveal, setReveal] = useState(target);
+  const destination = related.find((g) => g.items.some((item) => item.key === reveal));
+  const shownGroups = cardSections(
+    selected?.items ?? filtered,
+    day,
+    now,
+    selected ? [] : related,
+    destination ? new Set([...expanded, destination.key]) : expanded,
+  );
+  function toggleGroup(key: string) {
+    const next = new Set(expanded);
+    if (destination) next.add(destination.key);
+    setReveal(undefined);
+    if (next.has(key)) next.delete(key);
+    else next.add(key);
+    setExpanded(next);
+  }
   function changeView(next: View) {
     setView(next);
+    setReveal(undefined);
     setFilter("all");
     scrollRef.current?.scrollTo({ top: 0 });
   }
+  const showNeeds = useEffectEvent(() => changeView("needs"));
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- navigating to /home again keeps the mounted view and its filters
+  useEffect(() => {
+    const open = () => showNeeds();
+    window.addEventListener(SHOW_NEEDS, open);
+    return () => window.removeEventListener(SHOW_NEEDS, open);
+  }, []);
   function showRisk(id: string) {
     changeView("all");
     setFilter(`space:${id}`);
   }
   function jump(item: HomeCardItem) {
+    setReveal(item.key);
     setView("all");
     setFilter("all");
     requestAnimationFrame(() => revealCard(item.anchorId));
@@ -593,6 +710,7 @@ export function HomeView({
   const [lastTarget, setLastTarget] = useState(target);
   if (target !== lastTarget) {
     setLastTarget(target);
+    setReveal(target);
     if (target) {
       setView("all");
       setFilter("all");
@@ -605,10 +723,7 @@ export function HomeView({
     const frame = requestAnimationFrame(() => revealCard(anchor));
     return () => cancelAnimationFrame(frame);
   }, [anchor]);
-  const shownGroups = groups.flatMap((group) => {
-    const groupItems = group.items.filter(shown);
-    return groupItems.length > 0 ? [{ id: group.id, items: groupItems }] : [];
-  });
+
   const shownKeys = shownGroups.flatMap((group) => group.items.map((item) => item.key));
 
   // The index marks the selected card while it is on screen, else the card at the top of the view.
@@ -664,13 +779,16 @@ export function HomeView({
       }}
     >
       {/* flex-1 keeps the Ask box at the bottom of the window when there is little to show. */}
-      <div className="flex flex-1 flex-col px-4 py-6 @xl:px-8">
-        <div className={cn(HOME_GRID, "flex-1 content-start gap-y-5")}>
+      <div className="flex flex-1 flex-col px-4 py-4 @xl:px-8 @5xl:py-6">
+        <div className={cn(HOME_GRID, "flex-1 content-start gap-y-3")}>
           {/* Stretches to the cards' height, so the rail inside has room to stick. */}
-          <div className="flex min-w-0 flex-col gap-4 @5xl:col-span-5 @5xl:gap-7">
-            <div className="flex min-w-0 flex-col gap-4 @5xl:gap-5">
+          <div className="flex min-w-0 flex-col gap-2 @5xl:col-span-5 @5xl:gap-7">
+            <div className="flex min-w-0 flex-col gap-2 @5xl:gap-5">
               <Greeting />
               <Summary
+                evening={
+                  evening && !currentPrompt ? <EveningSummary day={day} jump={jump} /> : null
+                }
                 prompt={currentPrompt}
                 count={world ? day.needs.size : items.length}
                 incomplete={incomplete}
@@ -686,9 +804,13 @@ export function HomeView({
                   <span>
                     {offline
                       ? gt`Queue offline. Retrying automatically.`
-                      : lastChecked
-                        ? gt`Sweep overdue. Recent changes may be missing.`
-                        : gt`Last successful sweep unknown.`}
+                      : !lastChecked
+                        ? gt`Last successful sweep unknown.`
+                        : stale
+                          ? gt`Sweep overdue. Recent changes may be missing.`
+                          : missingBrief
+                            ? gt`Waiting for the latest briefing.`
+                            : gt`Could not check ${{ sources: gaps.join(", ") }}.`}
                   </span>
                   {offline ? (
                     <Button size="sm" variant="outline" onClick={retry}>
@@ -697,7 +819,9 @@ export function HomeView({
                   ) : null}
                 </div>
               ) : null}
-              <CaptureBox />
+              <div className="hidden @5xl:block">
+                <CaptureBox />
+              </div>
               {world ? (
                 <Briefing
                   setHiddenMeetings={setHiddenMeetings}
@@ -741,7 +865,7 @@ export function HomeView({
             ) : null}
             <div className="atelier-home-rail sticky top-8 hidden flex-col gap-6 @5xl:flex">
               {world ? <PlanRail day={day} items={items} jump={jump} onRisk={showRisk} /> : null}
-              <details open={!world}>
+              <details open={!world} hidden={!shownGroups.length}>
                 <summary className="mb-3 cursor-pointer text-sm text-muted-foreground">
                   <T>Card index</T>
                 </summary>
@@ -761,13 +885,13 @@ export function HomeView({
           </div>
           <section
             aria-label={world ? labels[view] : gt`Needs you`}
-            className="flex min-w-0 flex-col gap-5 @5xl:col-span-7"
+            className="flex min-w-0 flex-col gap-2 @5xl:col-span-7 @5xl:gap-3"
           >
             {world ? (
               <div className="flex min-w-0 flex-col gap-1">
                 <nav
                   aria-label={gt`Work views`}
-                  className="flex flex-wrap gap-1 border-b border-border pb-2"
+                  className="grid grid-cols-2 gap-1 border-b border-border pb-2 @md:flex @md:flex-wrap"
                 >
                   {views.map((v) => (
                     <Toggle
@@ -784,42 +908,43 @@ export function HomeView({
                     </Toggle>
                   ))}
                 </nav>
-                {tips && items.length > 0 ? (
+                {tips && candidates.length > 0 ? (
                   <ViewHint view={view} guide={openGuide} hide={() => setTips(false)} />
-                ) : null}
-                {!items.length ? (
-                  <div>
-                    <ShortcutsHint onOpen={() => setHelpOpen(true)} />
-                  </div>
                 ) : null}
               </div>
             ) : null}
             {items.length > 0 ? (
               <>
-                <FilterChips
-                  chips={chips}
-                  filter={filter}
-                  onFilter={setFilter}
-                  onShortcuts={() => setHelpOpen(true)}
-                />
-                {selected ? (
-                  <div className="flex flex-wrap items-center justify-between gap-2 border-s-2 border-foreground/40 ps-3">
-                    <h2 className="min-w-0 flex-1 text-sm font-medium wrap-anywhere">
-                      {selected.label} · {selected.items.length}
-                    </h2>
-                    <Button size="sm" variant="outline" onClick={() => selectGroup(null)}>
-                      <T>Clear group</T>
-                    </Button>
+                {world ? (
+                  <div className="flex flex-wrap items-start justify-between gap-x-3 gap-y-1">
+                    {chips.length > 1 || sources.length ? (
+                      <details className="min-w-0 flex-1">
+                        <summary className="w-fit cursor-pointer rounded-md py-1 text-sm text-muted-foreground hover:text-foreground pointer-coarse:min-h-11">
+                          {filter === "all" && !selected
+                            ? gt`Filters`
+                            : gt`Filtered · ${{ count: selected?.items.length ?? filtered.length }} shown`}
+                        </summary>
+                        <div className="mt-2 flex flex-col gap-2">
+                          <FilterChips chips={chips} filter={filter} onFilter={setFilter} />
+                          <Related groups={sources} onSelect={selectGroup} />
+                        </div>
+                      </details>
+                    ) : null}
+                    {filter !== "all" || selected ? (
+                      <Button size="sm" variant="ghost-muted" onClick={() => setFilter("all")}>
+                        <T>Clear filters</T>
+                      </Button>
+                    ) : null}
                   </div>
                 ) : (
-                  <Related
-                    groups={related}
-                    onSelect={selectGroup}
-                    expanded={view === "all" && related.some((g) => g.key.startsWith("outcome:"))}
+                  <FilterChips
+                    chips={chips}
+                    filter={filter}
+                    onFilter={setFilter}
+                    onShortcuts={() => setHelpOpen(true)}
                   />
                 )}
-
-                {candidates.length === 0 ? (
+                {candidates.length === 0 && !(view === "needs" && evening) ? (
                   <div className="flex flex-wrap items-center gap-3 text-sm text-muted-foreground">
                     {view === "focus"
                       ? gt`Choose Focus on up to three cards today.`
@@ -828,6 +953,11 @@ export function HomeView({
                         : incomplete
                           ? gt`No decisions loaded in this view.`
                           : gt`No decisions due. Other work is in All cards.`}
+                    {view === "focus" && isEvening(now) ? (
+                      <Button size="sm" variant="outline" onClick={() => setMode("plan")}>
+                        <T>Plan my day</T>
+                      </Button>
+                    ) : null}
                     <Button size="sm" variant="outline" onClick={() => changeView("all")}>
                       <T>View all cards</T>
                     </Button>
@@ -836,14 +966,12 @@ export function HomeView({
                 <PlanContext.Provider
                   value={world ? { ...controls, day, publish: sweep?.publish } : null}
                 >
-                  {groups.map((group) => (
-                    <CardGroup
-                      key={group.id}
-                      group={group}
-                      shown={shown}
-                      slotRef={inView.slotRef}
-                    />
-                  ))}
+                  <CardList
+                    items={items}
+                    sections={shownGroups}
+                    toggle={toggleGroup}
+                    slotRef={inView.slotRef}
+                  />
                 </PlanContext.Provider>
               </>
             ) : loading ? (
@@ -852,10 +980,18 @@ export function HomeView({
               <p className="text-sm text-muted-foreground">
                 <T>Waiting for a current queue.</T>
               </p>
-            ) : (
+            ) : evening ? null : (
               <CalmEmpty />
             )}
+            {world ? (
+              <div className="flex justify-end">
+                <ShortcutsHint onOpen={() => setHelpOpen(true)} />
+              </div>
+            ) : null}
           </section>
+          <div className="@5xl:hidden">
+            <CaptureBox />
+          </div>
           {/* One column: Spaces after the cards. Hidden (and out of the reading order) when the
               rail shows its own copy. */}
           <ActiveSpaces

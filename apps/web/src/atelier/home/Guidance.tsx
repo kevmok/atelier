@@ -33,7 +33,7 @@ export function ViewHint({
     needs: gt`Start with decisions, replies and work due today.`,
     focus: gt`Choose up to three cards to work on today.`,
     waiting: gt`Track follow-ups and work you’ve handed to agents.`,
-    all: gt`Browse all open cards or narrow the list by project.`,
+    all: gt`Use Show more to see related tasks. Filter by project or type.`,
   };
   return (
     <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1 text-sm text-muted-foreground">
@@ -306,12 +306,7 @@ export function usePrompt({
         run: () => jump(prompt.item),
       };
     case "evening":
-      return {
-        kind: prompt.kind,
-        text: gt`Check what’s still open and pick tomorrow’s priorities.`,
-        action: gt`Daily review`,
-        run: () => setMode("review"),
-      };
+      return null;
     case "focus":
       return {
         kind: prompt.kind,
@@ -329,7 +324,8 @@ export function usePrompt({
         prompt.meetings === 1
           ? gt`1 meeting left today`
           : gt`${{ count: prompt.meetings }} meetings left today`;
-      const open = items.length === 1 ? gt`1 open card` : gt`${{ count: items.length }} open cards`;
+      const open =
+        day.needs.size === 1 ? gt`1 needs you` : gt`${{ count: day.needs.size }} need you`;
       return {
         kind: prompt.kind,
         text: [open, prompt.overdue ? overdue : null, prompt.meetings ? meetings : null]

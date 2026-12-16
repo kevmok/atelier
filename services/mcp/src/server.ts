@@ -172,10 +172,7 @@ const cardFields = {
       "YYYY-MM-DD (end of the local day) or ISO datetime. Times without offsets use the configured time zone.",
     ),
   urgency: z.enum(URGENCIES).optional().describe("Default normal."),
-  from_person: z
-    .string()
-    .optional()
-    .describe("The name of the person who asked."),
+  from_person: z.string().optional().describe("The name of the person who asked."),
   asked_twice: z
     .boolean()
     .optional()
@@ -478,8 +475,21 @@ export function buildServer(): McpServer {
       inputSchema: z.strictObject({
         meetings: z.array(meeting).max(100).optional(),
         outcomes: z.array(outcome).max(50).optional(),
+        signals: z
+          .array(
+            z.strictObject({
+              card,
+              state: z.enum(["overdue", "waiting", "optional"]),
+            }),
+          )
+          .max(500)
+          .optional(),
+        unavailable: z.array(z.string().min(1).max(100)).max(50).optional(),
         replies: z.array(matchedReply).max(500).optional(),
-        calendarUnavailable: z.boolean().optional().describe("Set false when calendar access returns"),
+        calendarUnavailable: z
+          .boolean()
+          .optional()
+          .describe("Set false when calendar access returns"),
       }),
       annotations: { destructiveHint: true, idempotentHint: false, openWorldHint: false },
     },

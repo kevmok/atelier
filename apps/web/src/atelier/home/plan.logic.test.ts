@@ -15,6 +15,7 @@ import {
   focusChoices,
   nextPrompt,
   buildDay,
+  cardSections,
   emptyPlan,
   groupRelated,
   sweepOverdue,
@@ -107,6 +108,52 @@ it("uses the configured interval after the grace period and ignores disabled swe
   expect(sweepOverdue(null, now, { ...schedule, sweepIntervalMinutes: 0 })).toBe(false);
   expect(sweepOverdue(null, now, { ...schedule, workdays: [] })).toBe(false);
 });
+it("separates optional reviews, dependencies and verified late updates from tomorrow's work", () => {
+  const rows = ["review", "waiting", "late", "future", "ask"].map((key) => ({
+    ...task(key),
+    kind: key === "future" ? ("action" as const) : ("ask" as const),
+    deadline: key === "future" ? "2026-12-15" : null,
+    queue: { ...sample, id: key, asked_twice: false },
+  }));
+  const brief = readBrief(
+    JSON.stringify({
+      ...emptySweep,
+      at: new Date(now).toISOString(),
+      signals: [
+        { card: "review", state: "optional" },
+        { card: "waiting", state: "waiting" },
+        { card: "late", state: "overdue" },
+      ],
+    }),
+  );
+  const day = buildDay(rows, emptyPlan, [], now, brief);
+  expect([...day.needs]).toEqual(["late", "ask"]);
+  expect([...day.pending]).toEqual(["waiting"]);
+  expect([...day.overdue]).toEqual(["late"]);
+  expect(day.dueTomorrow.map((i) => i.key)).toEqual(["future"]);
+  expect(tomorrowChoices(rows, day).map((c) => c.item.key)).toEqual(["late", "future", "ask"]);
+  const changed = {
+    ...rows[0]!,
+    queue: { ...rows[0]!.queue, updated_at: new Date(now + 1000).toISOString() },
+  };
+  expect(buildDay([changed], emptyPlan, [], now, brief).needs.has("review")).toBe(true);
+});
+
+it("shows the earliest actionable step and expands each outcome independently", () => {
+  const rows = ["later", "first", "other"].map((id) => ({
+    ...task(id),
+    kind: "action" as const,
+    deadline: id === "first" ? "2026-12-15" : null,
+    queue: { ...sample, id, asked_twice: false, urgency: "normal" as const },
+  }));
+  const day = buildDay(rows, emptyPlan, [], now);
+  const related = groupRelated(rows, [{ title: "Publish", cards: ["later", "first"] }]);
+  const sections = (keys: string[]) =>
+    cardSections(rows, day, now, related, new Set(keys)).flatMap((s) => s.items.map((i) => i.key));
+  expect(sections([])).toEqual(["first", "other"]);
+  expect(sections([related[0]!.key])).toEqual(["first", "later", "other"]);
+});
+
 it("groups two Slack replies under one thread without losing either task", () => {
   const rows = ["1", "2"].map((id) => ({
     ...task(id),

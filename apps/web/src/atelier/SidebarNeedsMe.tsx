@@ -1,23 +1,27 @@
 import { useFixtureRoute } from "./useFixtureRoute";
 import { useNavigate } from "@tanstack/react-router";
 import * as Schema from "effect/Schema";
-import { T, useGT, useMessages, msg, plural, part } from "gt-react";
+import { T, useGT, useMessages, msg } from "gt-react";
 import { useStore } from "zustand";
 
 import { CollapsibleSectionHeader } from "../components/ui/collapsible-section-header";
 import { useSidebarMobile } from "../components/ui/sidebar";
 import { useLocalStorage } from "../hooks/useLocalStorage";
 import { useNowMinute } from "../hooks/useNowMinute";
+import { useQuietThreadShells } from "../state/entities";
+import { useDayPlan } from "./home/DayPlan";
+import { queueItem, SHOW_NEEDS } from "./home/home.logic";
+import { useLiveSweep } from "./home/LiveSweep";
+import { buildDay } from "./home/plan.logic";
 import { cn } from "~/lib/utils";
 import { buildThreadRouteParams } from "../threadRoutes";
 import { formatRelativeTime } from "../timestampFormat";
 import type { AttentionStatus, NeedsYouEntry } from "./needsYou.logic";
 import { useLiveQueueStore } from "./queue/liveQueue";
 import { visibleCards } from "./queue/store";
-import { SIDEBAR_ROW_CLASS } from "./sidebar/SidebarNav";
+import { SidebarNav, SIDEBAR_ROW_CLASS } from "./sidebar/SidebarNav";
 import { spaceForThread } from "./sidebar/sidebar.logic";
 import { useLiveSpacesStore } from "./spaces/store";
-import { useNeedsYouEntries } from "./state";
 import { StatusDot } from "./ui";
 
 const EXPANDED_KEY = "atelier:sidebar-needs-me-expanded";
@@ -44,35 +48,6 @@ function useAge(since: string): string | null {
   return parts.suffix === null ? resolve(msg({ context: "relative time" })`now`) : parts.value;
 }
 
-/** Two lines: what it is, then where it comes from and how long it has waited. */
-function TwoLineRow({
-  tone,
-  title,
-  meta,
-  onOpen,
-}: {
-  tone: "attention" | "error";
-  title: string;
-  meta: string;
-  onOpen: () => void;
-}) {
-  return (
-    <li className="list-none">
-      <button type="button" onClick={onOpen} className={cn(SIDEBAR_ROW_CLASS, "gap-2 px-2 py-1.5")}>
-        <span className="flex h-5 w-4 shrink-0 items-center justify-center self-start">
-          <StatusDot tone={tone} className="size-1.5" />
-        </span>
-        <span className="flex min-w-0 flex-1 flex-col">
-          <span className="truncate">{title}</span>
-          {meta ? (
-            <span className="truncate text-xs text-sidebar-muted-foreground">{meta}</span>
-          ) : null}
-        </span>
-      </button>
-    </li>
-  );
-}
-
 function NeedsMeRow({
   entry,
   spaceName,
@@ -85,50 +60,67 @@ function NeedsMeRow({
   onOpen: () => void;
 }) {
   const age = useAge(entry.since);
+  const meta = [spaceName, stateWords[entry.status], age].filter(Boolean).join(" · ");
   return (
-    <TwoLineRow
-      tone={entry.status === "failed" ? "error" : "attention"}
-      title={entry.thread.title}
-      meta={[spaceName, stateWords[entry.status], age].filter(Boolean).join(" · ")}
-      onOpen={onOpen}
-    />
+    <li className="list-none">
+      <button type="button" onClick={onOpen} className={cn(SIDEBAR_ROW_CLASS, "gap-2 px-2 py-1.5")}>
+        <span className="flex h-5 w-4 shrink-0 items-center justify-center self-start">
+          <StatusDot
+            tone={entry.status === "failed" ? "error" : "attention"}
+            className="size-1.5"
+          />
+        </span>
+        <span className="flex min-w-0 flex-1 flex-col">
+          <span className="truncate">{entry.thread.title}</span>
+          <span className="truncate text-xs text-sidebar-muted-foreground">{meta}</span>
+        </span>
+      </button>
+    </li>
   );
 }
 
-/** Threads waiting on the user, under the nav. Rows open the thread; decisions open Home. */
-export function SidebarNeedsMe() {
-  return useFixtureRoute() ? null : <LiveSidebarNeedsMe />;
+export function LiveSidebarNav({ threadCount }: { threadCount: number }) {
+  const spaces = useStore(useLiveSpacesStore(), (state) => state.spaces);
+  const queueStore = useLiveQueueStore();
+  const { sweep } = useLiveSweep();
+  const { plan } = useDayPlan(false);
+  const threads = useQuietThreadShells();
+  const now = Date.parse(`${useNowMinute()}:00.000Z`);
+  const cards = visibleCards(
+    useStore(queueStore, (state) => state.cards),
+    useStore(queueStore, (state) => state.hidden),
+  );
+  const decisions = buildDay(
+    cards.map((card) => queueItem(card, spaces)),
+    plan,
+    threads,
+    now,
+    sweep.brief,
+  ).needs.size;
+  const sample = useFixtureRoute();
+  return <SidebarNav needsCount={sample ? 0 : threadCount + decisions} />;
 }
 
-function LiveSidebarNeedsMe() {
+export function SidebarNeedsMe({ entries }: { entries: readonly NeedsYouEntry[] }) {
   const gt = useGT();
   const navigate = useNavigate();
   const { isMobile, setOpenMobile } = useSidebarMobile();
-  const entries = useNeedsYouEntries();
   const stateWords = useStateWords();
   const spaces = useStore(useLiveSpacesStore(), (state) => state.spaces);
   const [expanded, setExpanded] = useLocalStorage(EXPANDED_KEY, true, Schema.Boolean);
-  const queueStore = useLiveQueueStore();
-  const decisions = visibleCards(
-    useStore(queueStore, (state) => state.cards),
-    useStore(queueStore, (state) => state.hidden),
-  ).length;
-  if (entries.length === 0 && decisions === 0) return null;
+  if (useFixtureRoute() || entries.length === 0) return null;
   const hidden = entries.length - SHOWN_ROWS;
   const close = () => {
     if (isMobile) setOpenMobile(false);
   };
   const openHome = () => {
     close();
+    window.dispatchEvent(new Event(SHOW_NEEDS));
     void navigate({ to: "/home" });
   };
   return (
     <section aria-label={gt`Needs me`} className="mx-0.5 mb-3 flex flex-col">
-      <CollapsibleSectionHeader
-        expanded={expanded}
-        onClick={() => setExpanded((value) => !value)}
-        accessory={<span className="font-normal tabular-nums">{entries.length + decisions}</span>}
-      >
+      <CollapsibleSectionHeader expanded={expanded} onClick={() => setExpanded((value) => !value)}>
         <T>Needs me</T>
       </CollapsibleSectionHeader>
       {expanded ? (
@@ -161,22 +153,6 @@ function LiveSidebarNeedsMe() {
                 {gt`${{ count: hidden }} more on Home`}
               </button>
             </li>
-          ) : null}
-          {decisions > 0 ? (
-            <TwoLineRow
-              tone="attention"
-              title={gt`${plural(
-                { count: decisions },
-                {
-                  one: part`${{ count: decisions }} decision on Home`,
-                  other: part`${{ count: decisions }} decisions on Home`,
-                },
-              )}`}
-              meta={gt({
-                context: "sidebar row that opens Home's decision cards",
-              })`Cards from the queue`}
-              onOpen={openHome}
-            />
           ) : null}
         </ul>
       ) : null}

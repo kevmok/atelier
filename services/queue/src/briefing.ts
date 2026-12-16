@@ -17,6 +17,9 @@ interface Meeting {
 export interface Briefing {
   at: string;
   calendarUnavailable?: boolean;
+  unavailable?: string[];
+  signalsAt?: string;
+  signals?: { card: string; state: "overdue" | "optional" | "waiting" }[];
   meetings: Meeting[];
   outcomes: { title: string; cards: string[] }[];
   replies: { card: string; person: string; url: string }[];
@@ -101,6 +104,8 @@ function meeting(value: unknown): Meeting {
 function validate(body: unknown): Partial<Briefing> {
   const o = object(body, "briefing", [
     "calendarUnavailable",
+    "unavailable",
+    "signals",
     "meetings",
     "outcomes",
     "replies",
@@ -108,6 +113,20 @@ function validate(body: unknown): Partial<Briefing> {
   ]);
   if (!Object.keys(o).length) throw bad("supply at least one briefing section");
   const patch: Partial<Briefing> = {};
+  if ("unavailable" in o) patch.unavailable = texts(o.unavailable, "unavailable", 50, 100);
+  if ("signals" in o) {
+    const seen = new Set<string>();
+    patch.signals = list(o.signals, "signals", 500, (value) => {
+      const entry = object(value, "signal", ["card", "state"]);
+      const card = reqString(entry, "card", 300);
+      if (seen.has(card)) throw bad("only one signal per card");
+      seen.add(card);
+      const state = entry.state;
+      if (state !== "overdue" && state !== "waiting" && state !== "optional")
+        throw bad("invalid signal state");
+      return { card, state };
+    });
+  }
   if ("calendarUnavailable" in o) {
     if (typeof o.calendarUnavailable !== "boolean")
       throw bad("calendarUnavailable must be boolean");
@@ -171,6 +190,8 @@ export function createBriefing(opts: {
     const brief = opts.tx(() => {
       const next = { ...getBriefing(), ...patch };
       if (refresh) next.at = isoNow(opts.now());
+      // Saving a meeting must not make an old card assessment current again.
+      if (patch.signals) next.signalsAt = next.at;
       const encoded = JSON.stringify(next);
       if (Buffer.byteLength(encoded) > 1024 * 1024) throw bad("briefing exceeds 1 MiB");
       write.run(encoded);

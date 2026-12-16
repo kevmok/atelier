@@ -13,9 +13,10 @@ import { briefSections, emptySweep, readBrief, waitingEntries } from "./sweep.lo
 const sections = briefSections(profile, isElectron, hasIntegration("slack"));
 let writes = Promise.resolve();
 
-export function useSweep(online: boolean) {
+export function useSweep({ online }: { online: boolean; lastChecked: string | null }) {
   const gt = useGT();
   const [brief, setBrief] = useState(emptySweep);
+  const [unavailable, setUnavailable] = useState(Boolean(sections));
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- read the local briefing on mount, reconnect and each change reported by the queue
   useEffect(() => {
@@ -26,10 +27,13 @@ export function useSweep(online: boolean) {
       const revision = ++latest;
       void request("/briefing")
         .then((body) => {
-          if (revision === latest) setBrief(readBrief(body, sections));
+          if (revision !== latest) return;
+          const snapshot = readBrief(body, sections);
+          setBrief(snapshot);
+          setUnavailable(snapshot === emptySweep && (body as { at?: string } | null)?.at !== "");
         })
         .catch(() => {
-          if (revision === latest) setBrief(emptySweep);
+          if (revision === latest) setUnavailable(true);
         });
     };
     const stop = onLiveBriefingUpdated(load);
@@ -55,5 +59,5 @@ export function useSweep(online: boolean) {
       });
   }
 
-  return { brief, publish: sections?.replies ? publish : undefined };
+  return { brief, unavailable, publish: sections?.replies ? publish : undefined };
 }

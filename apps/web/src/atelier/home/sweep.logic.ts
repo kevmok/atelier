@@ -20,6 +20,16 @@ export type Meeting = typeof MeetingSchema.Type & { readonly sampleNotes?: strin
 const Brief = Schema.Struct({
   at: Schema.String,
   calendarUnavailable: Schema.optional(Schema.Boolean),
+  unavailable: Schema.optional(Schema.Array(Schema.String)),
+  signalsAt: Schema.optional(Schema.String),
+  signals: Schema.optional(
+    Schema.Array(
+      Schema.Struct({
+        card: Schema.String,
+        state: Schema.Literals(["overdue", "waiting", "optional"]),
+      }),
+    ),
+  ),
   meetings: Schema.Array(MeetingSchema),
   outcomes: Schema.Array(
     Schema.Struct({ title: Schema.String, cards: Schema.Array(Schema.String) }),
@@ -36,6 +46,7 @@ const isBrief = Schema.is(Brief);
 interface BriefSections {
   readonly meetings: boolean;
   readonly outcomes: boolean;
+  readonly triage: boolean;
   readonly replies: boolean;
 }
 
@@ -49,7 +60,8 @@ export function briefSections(
   const meetings = profile.workflows.includes("meetings");
   const outcomes = profile.workflows.includes("briefing");
   const replies = slack && profile.workflows.includes("follow-ups");
-  return meetings || outcomes || replies ? { meetings, outcomes, replies } : null;
+  const triage = profile.workflows.includes("triage");
+  return meetings || outcomes || replies || triage ? { meetings, outcomes, replies, triage } : null;
 }
 
 export function waitingEntries(followUps: Plan["followUps"]) {
@@ -60,7 +72,7 @@ export function waitingEntries(followUps: Plan["followUps"]) {
 
 export function readBrief(
   contents: unknown,
-  sections: BriefSections = { meetings: true, outcomes: true, replies: true },
+  sections: BriefSections = { meetings: true, outcomes: true, replies: true, triage: true },
 ): Sweep {
   try {
     const b: unknown = typeof contents === "string" ? JSON.parse(contents) : contents;
@@ -68,6 +80,10 @@ export function readBrief(
     // Select explicitly so the queue's waiting list and disabled workflows never enter Home state.
     return {
       at: b.at,
+      ...(sections.triage && b.signals
+        ? { signals: b.signals, signalsAt: b.signalsAt ?? b.at }
+        : {}),
+      ...(sections.triage && b.unavailable ? { unavailable: b.unavailable } : {}),
       ...(sections.meetings && b.calendarUnavailable !== undefined
         ? { calendarUnavailable: b.calendarUnavailable }
         : {}),
@@ -145,7 +161,7 @@ export function tomorrowChoices(items: readonly HomeCardItem[], day: Day) {
       const ms = deadlineSortMs(item.deadline);
       const due = Number.isFinite(ms) ? centralDate(ms) : null;
       const reason =
-        due && due < tomorrow
+        day.overdue.has(item.key) || (due && due < tomorrow)
           ? "late"
           : due === tomorrow
             ? "due"

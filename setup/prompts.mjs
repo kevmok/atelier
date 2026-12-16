@@ -5,7 +5,7 @@ const tasks = {
   briefing:
     "Use open cards and the selected project's active threads. Recommend up to three outcomes for today. Explain why each matters, flag blocked work and name what can wait. Preserve the person's existing choices.",
   triage:
-    "Look for direct requests and unresolved decisions in allowed sources. Group duplicates by source. Suggest the minimum set of cards that need a human choice, each with evidence, one action and a draft if helpful. Skip FYIs. If there are no connected apps, use existing cards and the selected T3 project.",
+    "Check direct requests, commitments and unresolved decisions against later replies, meeting notes and the actual deliverable where available. Check the whole request. A project update may leave a separate initiative update due. Preserve verified deadlines and time zones. Never guess a date. Skip FYIs and routine tips. If there are no connected apps, use existing cards and the selected T3 project.",
   meetings:
     "Use an approved calendar or an agenda I supply. Include meetings in progress and upcoming calls through the next two days. For each, give a one-sentence objective and two or three questions grounded in the agenda. Keep precise start and end times and link only directly related work. If context is missing, ask for it. Never invent attendees, decisions or promises. Skip private events. Never copy raw invites, recordings or conference links.",
   "follow-ups":
@@ -31,7 +31,9 @@ function homeAction(p, id) {
     meetings:
       "Use meetings with title, start and end (ISO timestamps with offsets), prep (one sentence), talkingPoints (questions), and optional cardIds from list_decisions. Keep other valid events. If a calendar fails, preserve the last good list and flag the gap. A supplied agenda works without any calendar.",
     briefing:
-      "Use outcomes with title and cards (an array of verified open card IDs). Keep up to three. Leave the user's pins alone.",
+      "Use outcomes with title and cards (an array of verified open card IDs). Group only work that delivers the same result. Put the next action first. Use each ID once. Keep up to three outcomes. Leave the user's pins alone.",
+    triage:
+      "Read list_decisions and list_recent_dismissals before proposing cards. After approval use post_decision only for agreed requests. Never retry a suppressed item. For the approved Home update, use current open card IDs. Send signals as a list of {card, state}. Use overdue for verified late work, waiting for a dependency, optional for an existing suggestion with no ask or deadline. Omit ordinary tasks. Send unavailable with the names of sources you could not fully check. Keep previous gaps until checked. Send empty lists to clear resolved signals and gaps.",
     "follow-ups": p.integrations.includes("slack")
       ? "Match only Slack replies in the original thread after the waiting entry's since time. Use replies with card, person and the verified reply URL in url. Do not change waiting."
       : undefined,
@@ -41,8 +43,6 @@ function homeAction(p, id) {
       "For Home use get_home_brief. Read it again just before saving to avoid overwriting someone else's changes. After approval, call update_home_brief with the reviewed section only. It replaces that entire list. " +
       section
     );
-  if (id === "triage")
-    return "Read list_decisions and list_recent_dismissals before proposing cards. After approval use post_decision only for the agreed cards. Never retry a suppressed item.";
   return "Leave my queue unchanged. Show me your suggestions in this chat.";
 }
 

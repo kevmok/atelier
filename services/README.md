@@ -93,6 +93,8 @@ Read the brief with `get_home_brief` first. After the user approves the change, 
 | --- | --- |
 | `meetings` | Up to 100 entries with `title` and `start`. Optional fields are `end`, `talkingPoints`, `cardIds`, `space`, `url` and `prep`. |
 | `outcomes` | Up to 50 entries with `title` and `cards`, a list of Home card keys. |
+| `signals` | Up to 500 entries. Each has a unique `card` ID and a `state` of `overdue`, `waiting` or `optional`. The queue sets `signalsAt` when this list changes. Home ignores a signal if its card changed later. |
+| `unavailable` | Up to 50 source names that need another check. Send `[]` after you check them all. |
 | `replies` | Up to 500 entries with `card`, `person` and `url`. Match the waiting entry exactly and link to the reply. |
 | `calendarUnavailable` | Boolean. Set it back to `false` when calendar access returns. |
 | `waiting` | Home saves up to 500 entries with `card`, `person`, `date` (`YYYY-MM-DD`) and `since`. Agents can read these for approved reply checks. |
