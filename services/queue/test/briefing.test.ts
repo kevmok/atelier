@@ -98,7 +98,12 @@ test("invalid and oversized sections cannot partially overwrite the brief or not
     { at: "2030-01-07T14:00:00Z" },
     { signalsAt: wait.since },
     { signals: [{ card: "a", state: "done" }] },
-    { signals: [{ card: "a", state: "waiting" }, { card: "a", state: "optional" }] },
+    {
+      signals: [
+        { card: "a", state: "waiting" },
+        { card: "a", state: "optional" },
+      ],
+    },
     { unavailable: [""] },
     { calendarUnavailable: "true" },
     { calendarUnavailable: null },

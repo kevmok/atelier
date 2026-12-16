@@ -260,7 +260,10 @@ describe("pulse targets file", () => {
       { targetsFile: join(tmpdir(), `missing-${crypto.randomUUID()}.json`) },
       Date.now,
     );
-    assert.deepEqual((await pulse.get()).services.map((check) => check.name), ["queue"]);
+    assert.deepEqual(
+      (await pulse.get()).services.map((check) => check.name),
+      ["queue"],
+    );
     assert.equal(fetch.mock.callCount(), 0);
   });
 

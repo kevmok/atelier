@@ -62,7 +62,10 @@ describe("Slack links", () => {
       key("<https://example.slack.com/archives/C0TEST0004/p1900000003000003|thread>"),
       want,
     );
-    assert.equal(key("[ask](https://example.slack.com/archives/C0TEST0004/p1900000003000003)"), want);
+    assert.equal(
+      key("[ask](https://example.slack.com/archives/C0TEST0004/p1900000003000003)"),
+      want,
+    );
     assert.equal(key("https://example.slack.com/archives/C0TEST0004/p1900000003000003)."), want);
   });
 
@@ -112,10 +115,7 @@ describe("Linear", () => {
     assert.equal(key("linear:demo-42"), "linear:DEMO-42");
   });
   it("issue URL with or without slug", () => {
-    assert.equal(
-      key("https://linear.app/example/issue/DEMO-42/launch-update"),
-      "linear:DEMO-42",
-    );
+    assert.equal(key("https://linear.app/example/issue/DEMO-42/launch-update"), "linear:DEMO-42");
     assert.equal(key("https://linear.app/example/issue/demo-42"), "linear:DEMO-42");
     assert.equal(key("linear.app/example/issue/DEMO-42"), "linear:DEMO-42");
   });
@@ -127,16 +127,12 @@ describe("Linear", () => {
     );
   });
   it("a comment URL keys on the comment; its issue is a weak key", () => {
-    const l = canonicalizeLink(
-      "https://linear.app/example/issue/DEMO-42/launch#comment-1A2b3c4d",
-    );
+    const l = canonicalizeLink("https://linear.app/example/issue/DEMO-42/launch#comment-1A2b3c4d");
     assert.equal(l?.key, "linear:DEMO-42#comment-1a2b3c4d");
     assert.deepEqual(l?.weak, ["linear:DEMO-42"]);
     assert.equal(l?.openable, true);
     // The key round-trips; other fragments still key on the issue.
-    assert.deepEqual(canonicalizeLink("linear:demo-42#comment-1a2b3c4d")?.weak, [
-      "linear:DEMO-42",
-    ]);
+    assert.deepEqual(canonicalizeLink("linear:demo-42#comment-1a2b3c4d")?.weak, ["linear:DEMO-42"]);
     assert.equal(key("linear:DEMO-42#comment-1a2b3c4d"), "linear:DEMO-42#comment-1a2b3c4d");
     assert.equal(key("https://linear.app/example/issue/DEMO-42/x#activity"), "linear:DEMO-42");
     assert.equal(key("linear:DEMO-42#activity"), null);

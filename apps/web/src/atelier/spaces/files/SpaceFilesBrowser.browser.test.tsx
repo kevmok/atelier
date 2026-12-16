@@ -14,6 +14,7 @@ const { requestedResources, contentByPath } = vi.hoisted(() => ({
 }));
 
 const refreshers = new WeakMap<object, () => Promise<string | null>>();
+// oxlint-disable-next-line t3code/no-mock-soup-in-tests -- existing browser fixture serves the preview from blobs without a T3 file server
 vi.mock(import("~/assets/assetUrls"), async (original) => ({
   ...(await original()),
   useAssetUrlRefresh: (_environmentId, resource) => {

@@ -68,7 +68,9 @@ describe("upsert identity", () => {
   it("identity grows: a later link added to the card also matches", () => {
     const a = created(store.upsertCard(ask()));
     store.upsertCard(ask({ source_links: [THREAD, "DEMO-41"] }));
-    const r = store.upsertCard(ask({ source_links: ["https://linear.app/example/issue/DEMO-41/x"] }));
+    const r = store.upsertCard(
+      ask({ source_links: ["https://linear.app/example/issue/DEMO-41/x"] }),
+    );
     assert.equal(r.result === "updated" && r.card.id, a.id);
   });
 
@@ -240,8 +242,7 @@ describe("listing and ranking", () => {
     const ids = store.listCards({}).cards.map((c) => c.id);
     assert.deepEqual(ids.indexOf(plain.id), 2);
     assert.ok(
-      ids.indexOf(urgent.id) < ids.indexOf(plain.id) &&
-        ids.indexOf(ari.id) < ids.indexOf(plain.id),
+      ids.indexOf(urgent.id) < ids.indexOf(plain.id) && ids.indexOf(ari.id) < ids.indexOf(plain.id),
     );
     assert.deepEqual(
       store.listCards({ space_id: "orchard" }).cards.map((c) => c.id),

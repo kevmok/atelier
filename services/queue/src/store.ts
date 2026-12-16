@@ -232,7 +232,9 @@ function parseCardFields(o: Json, mode: "create" | "patch"): CardFields {
     else {
       const norm = normalizeDeadline(deadline);
       if (!norm)
-        throw bad("deadline must be YYYY-MM-DD or an ISO datetime (no offset = configured time zone)");
+        throw bad(
+          "deadline must be YYYY-MM-DD or an ISO datetime (no offset = configured time zone)",
+        );
       f.deadline = norm;
     }
   }

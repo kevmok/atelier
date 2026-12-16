@@ -10,12 +10,15 @@ const { openExternal, spaceListeners } = vi.hoisted(() => ({
   spaceListeners: new Set<() => void>(),
 }));
 
+// oxlint-disable-next-line t3code/no-mock-soup-in-tests -- existing browser fixture captures links without opening the user's browser
 vi.mock(import("~/browser/useOpenInSystemBrowser"), () => ({
   useOpenInSystemBrowser: () => openExternal,
 }));
 // Thursday 2026-12-10, 12:00 Central: dates this year show without one.
+// oxlint-disable-next-line t3code/no-mock-soup-in-tests -- existing fixture compares dates to the meeting year
 vi.mock(import("~/hooks/useNowMinute"), () => ({ useNowMinute: () => "2026-12-10T18:00" }));
 // Stands in for the queue's shared SSE connection, so a test can send `space.updated`.
+// oxlint-disable-next-line t3code/no-mock-soup-in-tests -- existing fixture supplies queue events without a live connection
 vi.mock(import("../../queue/liveQueue"), async (original) => ({
   ...(await original()),
   onLiveSpaceUpdated: (listener: () => void) => {

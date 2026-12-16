@@ -124,6 +124,13 @@ export interface NeedsYouCardProps {
 const EMPTY_DRAFTS: DraftAnswers = {};
 // Sample answers never enter T3's pending-answer store, even if a request ID is reused.
 const sampleAnswers = createStore<Record<string, DraftAnswers>>(() => ({}));
+// Select a vanilla store before subscribing so demo cards never read or write live drafts.
+const liveAnswers: typeof sampleAnswers = {
+  getState: usePendingUserInputAnswers.getState,
+  getInitialState: usePendingUserInputAnswers.getInitialState,
+  subscribe: usePendingUserInputAnswers.subscribe,
+  setState: usePendingUserInputAnswers.setState,
+};
 
 function summarizeAnswers(answers: SubmittedAnswers): string {
   return Object.values(answers)
@@ -569,7 +576,7 @@ export function NeedsYouCard({
           question.target.threadId,
           question.input.requestId,
         );
-  const answerStore = sample ? sampleAnswers : usePendingUserInputAnswers;
+  const answerStore = sample ? sampleAnswers : liveAnswers;
   const storedDrafts = useStore(answerStore, (state) =>
     draftKey === null ? EMPTY_DRAFTS : (state[draftKey] ?? EMPTY_DRAFTS),
   );
