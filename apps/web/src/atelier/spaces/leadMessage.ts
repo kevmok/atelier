@@ -15,7 +15,7 @@ import {
   isAtomCommandInterrupted,
   squashAtomCommandFailure,
 } from "@t3tools/client-runtime/state/runtime";
-import { msg, useGT, useMessages } from "gt-react";
+import { getMessages, msg, useGT, useMessages } from "gt-react";
 
 import type { ComposerFileAttachment } from "../../composerDraftStore";
 import {
@@ -25,7 +25,6 @@ import {
   fileAttachmentCapabilityBlockReason,
   normalizeComposerImageFileMimeType,
 } from "../../components/chat/composerAttachmentFiles";
-import { m } from "../../i18n/messages";
 import {
   awaitAttachmentUploads,
   getUploadedAttachments,
@@ -109,6 +108,7 @@ async function uploadFiles(
   const uploaded = getUploadedAttachments({ environmentId, images: files });
   if (uploaded === null) {
     for (const file of files) releaseAttachmentUpload(file.id);
+    const m = await getMessages();
     throw new Error(m(msg("A file didn't upload. Try sending again.")));
   }
   return uploaded;
@@ -128,6 +128,7 @@ async function prepareLeadAttachments(
           PROVIDER_SEND_TURN_MAX_IMAGE_BYTES,
         ).catch(() => ({ ok: false }) as const);
         if (!result.ok) {
+          const m = await getMessages();
           throw new Error(
             m(msg`'${{ name: attachment.name }}' is too large or could not be read as an image.`),
           );

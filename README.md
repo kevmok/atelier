@@ -15,7 +15,7 @@ node atelier.mjs doctor
 node atelier.mjs demo
 ```
 
-Use **T3 Code Stable 0.1.16**, Git, Node.js 26.14.0, and [Vite+](https://viteplus.dev/) (`vp`). The first build downloads the pinned T3 source and dependencies. It checks the commit, applies the Atelier changes in `.work/`, type-checks the frontend, and runs its unit tests. The demo needs no Docker, profile, or app connections.
+Use **T3 Code Stable 0.1.17**, Git, Node.js 26.14.0, and [Vite+](https://viteplus.dev/) (`vp`). The first build downloads the pinned T3 source and dependencies. It checks the commit, applies the Atelier changes in `.work/`, type-checks the frontend, and runs its unit tests. The demo needs no Docker, profile, or app connections.
 
 Save your drafts. If you already use a custom frontend, note its folder so you can return to it. In T3 Code, choose **View → Use Custom Frontend…**, select the printed `dist/demo` folder, and choose **Trust and Use** only if you trust the source. This reloads the window. To switch back, choose **View → Restore Bundled Frontend** or select your old folder.
 
@@ -90,4 +90,4 @@ Continue with `plan`, `start`, `status`, and `build` above. Reconnect your own a
 
 ## Source
 
-This repository contains the Atelier frontend changes, the local services, and the setup tools. The build uses [T3 Code v0.1.16](https://github.com/pingdotgg/t3code/tree/64fe9a63cd58b36bf61ef950796c1a2f7fcfcbff). See the [MIT license](LICENSE) and [upstream branding policy](https://github.com/pingdotgg/t3code/blob/v0.1.16/TRADEMARK.md). Run `npm test` for onboarding tests and see the [service tests](services/README.md#tests) for queue and MCP coverage.
+This repository contains the Atelier frontend changes, the local services, and the setup tools. The build uses [T3 Code v0.1.17](https://github.com/pingdotgg/t3code/tree/7d83e0cad934e53da313b1e4e410695d9706669d). See the [MIT license](LICENSE) and [upstream branding policy](https://github.com/pingdotgg/t3code/blob/v0.1.17/TRADEMARK.md). Run `npm test` for onboarding tests and see the [service tests](services/README.md#tests) for queue and MCP coverage.

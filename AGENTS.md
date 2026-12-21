@@ -6,7 +6,7 @@ When someone says “Set up Atelier for me,” use this guide. Keep the conversa
 
 Ask whether they want to try the demo, set up their own workspace, or bring preferences from another computer. Skip anything they have already answered.
 
-Run `node atelier.mjs doctor` from this checkout. Compare the desktop version with Stable 0.1.16. When the CLI cannot detect it, check T3's About screen with the user. Explain missing requirements. Leave their desktop and update settings alone.
+Run `node atelier.mjs doctor` from this checkout. Compare the desktop version with Stable 0.1.17. When the CLI cannot detect it, check T3's About screen with the user. Explain missing requirements. Leave their desktop and update settings alone.
 
 - **Demo.** Run `node atelier.mjs demo`. The build downloads pinned source and dependencies. No profile, accounts, Docker, or MCP setup is needed. Show how to open a sample meeting, try a draft, and return to the prior frontend. Stop there unless they want to continue.
 - **Moving.** Use `node atelier.mjs setup --from <private-file>` to preview an exported profile. Confirm any changed project path, hours, and app choices. Account access and local history stay on the old device.

@@ -1,7 +1,7 @@
 import { useNavigate } from "@tanstack/react-router";
 import { T, useGT } from "gt-react";
 
-import { useAcknowledgeThreadWoke } from "../../hooks/useThreadActions";
+import { useMarkThreadVisited } from "../../hooks/useThreadActions";
 import { buildThreadRouteParams } from "../../threadRoutes";
 import { AgeLabel } from "../NeedsYouCard";
 import { useTurnRows } from "../state";
@@ -66,7 +66,7 @@ export function AgentStripView({
 
 export function LiveAgentStrip() {
   const navigate = useNavigate();
-  const markSeen = useAcknowledgeThreadWoke();
+  const markSeen = useMarkThreadVisited();
   const { working, finished } = useTurnRows();
   return (
     <AgentStripView

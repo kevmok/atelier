@@ -1,8 +1,8 @@
 diff --git a/apps/web/src/components/AppSidebarLayout.tsx b/apps/web/src/components/AppSidebarLayout.tsx
-index bf7f498a42668ecb35efaefac94e5d43d89c3d15..0d10066dfcadb21f364d2cad6ee8c74d35f22a3b 100644
+index a1431069fb..15ff132c84 100644
 --- a/apps/web/src/components/AppSidebarLayout.tsx
 +++ b/apps/web/src/components/AppSidebarLayout.tsx
-@@ -486,6 +486,7 @@ export function AppSidebarLayout({
+@@ -488,6 +488,7 @@ export function AppSidebarLayout({
              <SidebarBrandWidthProbe isElectron={isElectron} onWidthChange={setBrandWidth} />
              <Sidebar
                side="left"
@@ -11,12 +11,12 @@ index bf7f498a42668ecb35efaefac94e5d43d89c3d15..0d10066dfcadb21f364d2cad6ee8c74d
                data-app-sidebar=""
                {...sidebarArea}
 diff --git a/apps/web/src/components/CommandPalette.tsx b/apps/web/src/components/CommandPalette.tsx
-index 0168e41fbd62947d7be6be9affd046f2529da76a..30dd87310ab4f3509c77f385fd9dc148c362081b 100644
+index f673e1e077..c0d069c2b1 100644
 --- a/apps/web/src/components/CommandPalette.tsx
 +++ b/apps/web/src/components/CommandPalette.tsx
 @@ -2,6 +2,7 @@ import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
  import { msg, T, useGT, useMessages, Var } from "gt-react";
- import { m, type MessageResolver } from "../i18n/messages";
+ import { type MessageResolver } from "../i18n/messages";
  import { ThreadContextDragGhost } from "./chat/ThreadContextDragGhost";
 +import { CaptureDialogHost, openCapture } from "../atelier/work/CaptureDialogHost";
  import { threadPullRequestLinkMode } from "@t3tools/client-runtime/thread-pull-request-compatibility";
@@ -44,7 +44,7 @@ index 0168e41fbd62947d7be6be9affd046f2529da76a..30dd87310ab4f3509c77f385fd9dc148
    MessageSquareIcon,
    PaletteIcon,
    RotateCcwIcon,
-@@ -363,6 +368,7 @@ export function CommandPalette({ children }: { children: ReactNode }) {
+@@ -366,6 +371,7 @@ export function CommandPalette({ children }: { children: ReactNode }) {
    return (
      <ComposerHandleContext value={composerHandleRef}>
        <ThreadContextDragGhost />
@@ -52,7 +52,7 @@ index 0168e41fbd62947d7be6be9affd046f2529da76a..30dd87310ab4f3509c77f385fd9dc148
        <CommandDialog
          open={state.open}
          onOpenChange={(open, eventDetails) => {
-@@ -2032,6 +2038,39 @@ function OpenCommandPaletteDialog(props: {
+@@ -2117,6 +2123,39 @@ function OpenCommandPaletteDialog(props: {
      });
    }
  
@@ -92,7 +92,7 @@ index 0168e41fbd62947d7be6be9affd046f2529da76a..30dd87310ab4f3509c77f385fd9dc148
    actionItems.push({
      kind: "action",
      value: "action:usage",
-@@ -2127,6 +2166,10 @@ function OpenCommandPaletteDialog(props: {
+@@ -2212,6 +2251,10 @@ function OpenCommandPaletteDialog(props: {
      });
    }
  
@@ -104,10 +104,10 @@ index 0168e41fbd62947d7be6be9affd046f2529da76a..30dd87310ab4f3509c77f385fd9dc148
    const sourceSelectionViewValue =
      addProjectEnvironmentId === null ? null : `sources:${addProjectEnvironmentId}`;
 diff --git a/apps/web/src/components/Sidebar.tsx b/apps/web/src/components/Sidebar.tsx
-index 2ed4e087211d91566967532d9c0a6144a43e8256..a1418492263305152769becc0bf38638e1520668 100644
+index 00df0acc59..1b546f680f 100644
 --- a/apps/web/src/components/Sidebar.tsx
 +++ b/apps/web/src/components/Sidebar.tsx
-@@ -270,6 +270,14 @@ import {
+@@ -269,6 +269,14 @@ import {
  } from "./sidebar/SidebarThreadGroup";
  import { SidebarChromeFooter, SidebarChromeHeader } from "./sidebar/SidebarChrome";
  import { isSidebarUtilityPage } from "./sidebar/mainAppLocation";
@@ -120,17 +120,17 @@ index 2ed4e087211d91566967532d9c0a6144a43e8256..a1418492263305152769becc0bf38638
 +import { SidebarDeskButton } from "../atelier/sidebar/SidebarDesk";
 +import { useNeedsYouEntries } from "../atelier/state";
  import { onNavigationBlocked } from "../lib/navigationBlockers";
+ import { restoreFocusOnThreadReenter } from "../lib/terminalFocus";
  import { SidebarThreadHeader } from "./sidebar/SidebarThreadHeader";
- import { SidebarProjectScopeMenu } from "./sidebar/SidebarProjectScopeMenu";
-@@ -1171,6 +1179,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
-   });
-   const isSearchingThreads = threadSearchQuery.trim().length > 0;
-   const threads = useQuietThreadShells(isSearchingThreads);
+@@ -1238,6 +1246,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
+     excludedEnvironmentIds.size === 0
+       ? allThreads
+       : allThreads.filter((thread) => !excludedEnvironmentIds.has(thread.environmentId));
 +  const needsYou = useNeedsYouEntries();
    const promotingDraftThreadKeys = usePromotingDraftThreadKeys();
    const listedThreads =
      promotingDraftThreadKeys.length === 0
-@@ -2265,6 +2274,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
+@@ -2456,6 +2465,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
      pinnedThreads.length + activeThreads.length + workingThreads.length + snoozedThreads.length ===
        0 &&
      (settledCount === 0 || scopedProjectGroups.length > 0);
@@ -138,15 +138,15 @@ index 2ed4e087211d91566967532d9c0a6144a43e8256..a1418492263305152769becc0bf38638
    const showEmptyState = useComposerDraftStore(
      (store) =>
        canShowEmptyState &&
-@@ -3510,6 +3520,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
-         fixedHeader={
-           <SidebarGroup className="z-[1]">
+@@ -3760,6 +3770,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
+             }}
+           >
              <SidebarThreadHeader
 +              desk={<SidebarDeskButton />}
-               hasProjects={projectGroups.length > 0}
+               hasProjects={projects.length > 0 || excludedIds.length > 0}
                projectScope={
                  <SidebarProjectScopeMenu
-@@ -3550,6 +3561,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
+@@ -3794,6 +3805,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                activeSearchResultIndex={activeSearchResultIndex}
                onClearSearch={clearThreadSearch}
              />
@@ -154,20 +154,20 @@ index 2ed4e087211d91566967532d9c0a6144a43e8256..a1418492263305152769becc0bf38638
            </SidebarGroup>
          }
        >
-@@ -3638,8 +3650,11 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
+@@ -3958,8 +3970,11 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                </p>
              )
            ) : null}
-+          {!isSearchingThreads ? <SidebarNeedsMe entries={needsYou} /> : null}
-+          {!isSearchingThreads ? <SidebarSpaces /> : null}
-+          {!isSearchingThreads ? <SidebarAllThreadsHeader /> : null}
++          {showThreadList ? <SidebarNeedsMe entries={needsYou} /> : null}
++          {showThreadList ? <SidebarSpaces /> : null}
++          {showThreadList ? <SidebarAllThreadsHeader /> : null}
            {/* A scope can hide every active thread; say so even when its project still has settled ones. */}
 -          {showEmptyState ? (
 +          {showEmptyState && allThreadsExpanded ? (
              <div className="flex flex-col items-center gap-2 px-2 py-6 text-center text-xs text-muted-foreground/60">
                {projects.length === 0 ? (
                  <>
-@@ -3706,6 +3721,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
+@@ -4027,6 +4042,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                    className={cn(
                      "relative flex flex-col gap-px",
                      sidebarListItems.length > 0 && "flex-1",
@@ -176,13 +176,13 @@ index 2ed4e087211d91566967532d9c0a6144a43e8256..a1418492263305152769becc0bf38638
                      // Projected rows (two boundary labels, two hints) extend the scroll range; a range that
                      // shrinks as the target changes clamps scrollTop and flips the target under a still pointer.
 diff --git a/apps/web/src/components/sidebar/SidebarThreadHeader.tsx b/apps/web/src/components/sidebar/SidebarThreadHeader.tsx
-index 552c325fd179a035f33926db5bb57620aba58a42..67baa3a8e360de885d853bed51d2ca94b2e1e9a1 100644
+index 675cef461b..8e45700e05 100644
 --- a/apps/web/src/components/sidebar/SidebarThreadHeader.tsx
 +++ b/apps/web/src/components/sidebar/SidebarThreadHeader.tsx
-@@ -14,8 +14,11 @@ import { SidebarInput, SidebarMenuButton } from "../ui/sidebar";
+@@ -13,8 +13,11 @@ import { Button } from "../ui/button";
+ import { SidebarInput, SidebarMenuButton } from "../ui/sidebar";
  import { SharedTooltipTrigger } from "../ui/shared-tooltip";
- import { Menu, MenuTrigger, MenuPopup, MenuItem, MenuItemLabel, MenuSeparator } from "../ui/menu";
- import { useSearchQueryHistoryStore } from "../../searchQueryHistoryStore";
+ import { textDirection } from "~/textDirection";
 +import { SidebarFrameControl } from "../../atelier/sidebar/SidebarDesk";
  
  export interface SidebarThreadHeaderProps {
@@ -199,7 +199,7 @@ index 552c325fd179a035f33926db5bb57620aba58a42..67baa3a8e360de885d853bed51d2ca94
    hasProjects,
    projectScope,
    onNewThread,
-@@ -59,8 +63,39 @@ export function SidebarThreadHeader({
+@@ -60,8 +64,39 @@ export function SidebarThreadHeader({
      ? gt`New thread (${{ shortcut: newThreadShortcutLabel }})`
      : gt`New thread`;
  
@@ -240,7 +240,7 @@ index 552c325fd179a035f33926db5bb57620aba58a42..67baa3a8e360de885d853bed51d2ca94
        <div className="flex h-8 min-w-0 flex-1 items-center gap-2 rounded-md px-2 py-1.5 text-sm font-medium text-sidebar-muted-foreground hover:bg-sidebar-row-hover hover:text-sidebar-foreground focus-within:bg-sidebar-row-hover focus-within:text-sidebar-foreground focus-within:ring-1 focus-within:ring-inset focus-within:ring-ring/70">
          <SearchIcon className="size-4 shrink-0 text-(--sidebar-icon-color)" />
          <SidebarInput
-@@ -127,28 +162,8 @@ export function SidebarThreadHeader({
+@@ -103,28 +138,8 @@ export function SidebarThreadHeader({
          ) : null}
        </div>
        <div className="flex shrink-0 items-center">
@@ -272,10 +272,10 @@ index 552c325fd179a035f33926db5bb57620aba58a42..67baa3a8e360de885d853bed51d2ca94
      </div>
    );
 diff --git a/apps/web/src/index.css b/apps/web/src/index.css
-index 718164bcafb262454d067f47d7d6b461c5f38489..7cf4ccec7d384881934fe803c90294166130de6d 100644
+index ae43e5fc34..979db82c7e 100644
 --- a/apps/web/src/index.css
 +++ b/apps/web/src/index.css
-@@ -2868,3 +2868,136 @@ code {
+@@ -2916,3 +2916,136 @@ code {
  .messages-timeline-scroll:focus-visible {
    outline: none;
  }
@@ -413,10 +413,10 @@ index 718164bcafb262454d067f47d7d6b461c5f38489..7cf4ccec7d384881934fe803c9029416
 +
 +/* ==== end Atelier ===================================================================== */
 diff --git a/apps/web/src/lib/utils.ts b/apps/web/src/lib/utils.ts
-index ae8a40c5262eb6e585747aaa01218144b5835db0..bb9d0882f98dd93e160fe1007a00c7be9a90b966 100644
+index 2323102cef..725e600b53 100644
 --- a/apps/web/src/lib/utils.ts
 +++ b/apps/web/src/lib/utils.ts
-@@ -11,7 +11,7 @@ import { m, type MessageResolver } from "../i18n/messages";
+@@ -12,7 +12,7 @@ import type { MessageResolver } from "../i18n/messages";
  // treat text-2xs or bg-composer-seam-below as colors.
  const twMerge = extendTailwindMerge({
    extend: {
@@ -426,10 +426,10 @@ index ae8a40c5262eb6e585747aaa01218144b5835db0..bb9d0882f98dd93e160fe1007a00c7be
    },
  });
 diff --git a/apps/web/src/routes/__root.tsx b/apps/web/src/routes/__root.tsx
-index 7f809d5f25775d3ed30ea77830d28f6d5371fdf9..ee80ba4372896f1cd29a1c5702e8774fb7db3d8d 100644
+index c1e51217d7..113f3c484d 100644
 --- a/apps/web/src/routes/__root.tsx
 +++ b/apps/web/src/routes/__root.tsx
-@@ -16,6 +16,7 @@ import { useEffect, useEffectEvent, useRef, useState } from "react";
+@@ -18,6 +18,7 @@ import { useEffect, useEffectEvent, useRef, useState } from "react";
  
  import { APP_DISPLAY_NAME, APP_VERSION } from "../branding";
  import { AppSidebarLayout } from "../components/AppSidebarLayout";
@@ -437,7 +437,7 @@ index 7f809d5f25775d3ed30ea77830d28f6d5371fdf9..ee80ba4372896f1cd29a1c5702e8774f
  import { CommandPalette } from "../components/CommandPalette";
  import { CustomSnoozeDialogHost, UseInAnotherAppDialogHost } from "../components/LazyRootDialogs";
  import { AddProjectToMachineDialogHost } from "../components/AddProjectToMachineDialog";
-@@ -224,9 +225,11 @@ function RootRouteBranch() {
+@@ -228,9 +229,11 @@ function RootRouteBranch() {
    const appShell = (
      <CommandPalette>
        {/* Setup starts with an empty workspace, so the Welcome page has no thread list. */}
@@ -453,10 +453,10 @@ index 7f809d5f25775d3ed30ea77830d28f6d5371fdf9..ee80ba4372896f1cd29a1c5702e8774f
        <ThreadPopoutHost />
      </CommandPalette>
 diff --git a/apps/web/test/browserSetup.ts b/apps/web/test/browserSetup.ts
-index f6338eb8fa50cbc76a5300f6e3c1242d560adcfb..2e41690547a05f4c3b52705fec2404ef2eaa0fb6 100644
+index e6c352382b..474e81c6a7 100644
 --- a/apps/web/test/browserSetup.ts
 +++ b/apps/web/test/browserSetup.ts
-@@ -19,6 +19,8 @@ declare module "vite-plus/test/browser" {
+@@ -17,6 +17,8 @@ declare module "vite-plus/test/browser" {
  // Setup runs before those imports.
  localStorage.clear();
  sessionStorage.clear();

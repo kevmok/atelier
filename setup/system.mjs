@@ -4,8 +4,8 @@ import { dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 
 export const root = dirname(dirname(fileURLToPath(import.meta.url)));
-export const version = "0.1.16";
-export const revision = "64fe9a63cd58b36bf61ef950796c1a2f7fcfcbff";
+export const version = "0.1.17";
+export const revision = "7d83e0cad934e53da313b1e4e410695d9706669d";
 export const read = (path) => readFileSync(path, "utf8");
 
 export function checkedDirectory(path) {
