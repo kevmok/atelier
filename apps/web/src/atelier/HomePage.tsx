@@ -21,7 +21,7 @@ import { CardSpacesProvider } from "./home/cardParts";
 import { activeSpaceRows, cardAnchorId, queueItem as queueRow } from "./home/home.logic";
 import { HomeView, type HomeCardItem } from "./home/HomeView";
 import { ThreadTriageProvider } from "./home/threadTriage";
-import { emptySweep, type Meeting } from "./home/sweep.logic";
+import { emptySweep, type GuideItem, type Meeting } from "./home/sweep.logic";
 import type { useSweep } from "./home/useSweep";
 import { useLiveSweep } from "./home/LiveSweep";
 import { LiveNeedsYouCard, ShellNeedsYouCard } from "./LiveNeedsYouCard";
@@ -166,6 +166,7 @@ function useSampleSweep(nowMs: number): ReturnType<typeof useSweep> {
   const halfHour = 30 * 60_000;
   const anchor = Math.floor(nowMs / halfHour) * halfHour;
   const at = (minutes: number) => new Date(anchor + minutes * 60_000).toISOString();
+  const workshop = "https://calendar.google.com/calendar/event?eid=sample-workshop";
   const meetings: Meeting[] = [
     {
       title: gt`Beacon launch review`,
@@ -184,7 +185,19 @@ function useSampleSweep(nowMs: number): ReturnType<typeof useSweep> {
       title: gt`Design workshop planning`,
       start: at(60),
       end: at(90),
+      url: workshop,
       prep: gt`Agree on a facilitator and an agenda before replying to Maya.`,
+      choice: { go: true, why: gt`You own the agenda, and Sam needs a yes before Friday.` },
+      background: [
+        {
+          text: gt`Last time you promised Maya a facilitator by the 17th.`,
+          url: "https://example.com/notes/workshop",
+        },
+        {
+          text: gt`Sam is free that day and has led two of these.`,
+          url: "https://example.com/chat/sam",
+        },
+      ],
       talkingPoints: [
         gt`Can Sam lead the workshop and leave ten minutes for questions?`,
         gt`Which exercise will help us decide what to prototype next?`,
@@ -192,9 +205,38 @@ function useSampleSweep(nowMs: number): ReturnType<typeof useSweep> {
       cardIds: [QUEUE_FIXTURE_IDS.draft],
       sampleNotes: gt`Bring two sketches. Send Maya the agenda once Sam confirms.`,
     },
+    {
+      title: gt`Roadmap office hours`,
+      start: at(60),
+      end: at(90),
+      choice: { go: false, why: gt`Nothing on the list is yours. Read the notes after.` },
+    },
+  ];
+  const guide: GuideItem[] = [
+    {
+      id: "workshop-reply",
+      card: QUEUE_FIXTURE_IDS.draft,
+      say: gt`Reply to Maya first. She asked twice and the draft is ready.`,
+      how: gt`Check the date with Sam, then send the draft as it is.`,
+      minutes: 5,
+    },
+    {
+      id: "workshop-prep",
+      meeting: workshop,
+      say: gt`Get ready for the workshop call.`,
+      how: gt`Pick one exercise to suggest.`,
+      minutes: 10,
+    },
+    {
+      id: "launch-checklist",
+      card: QUEUE_FIXTURE_IDS.overdue,
+      say: gt`Update the launch checklist today.`,
+      how: gt`Add the three dates Sam confirmed.`,
+      minutes: 15,
+    },
   ];
   return {
-    brief: { ...emptySweep, at: new Date(nowMs - 12 * 60_000).toISOString(), meetings },
+    brief: { ...emptySweep, at: new Date(nowMs - 12 * 60_000).toISOString(), guide, meetings },
     unavailable: false,
     publish: undefined,
   };

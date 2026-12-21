@@ -95,6 +95,22 @@ describe("queue card", () => {
     });
   });
 
+  it("shows and copies a draft on any kind, and ignores an empty one", () => {
+    for (const kind of ["ask", "action", "meeting_followup"] as const) {
+      expect(queuePanel(card({ kind, body: "Why", draft: "Hi" }))).toEqual({
+        type: "draft",
+        context: "Why",
+      });
+      expect(queuePrimary({ card: card({ kind, draft: "Hi" }), canSendToThread: true })).toBe(
+        "copy",
+      );
+    }
+    expect(queuePanel(card({ kind: "unsent_draft", draft: " " }))).toEqual({ type: "none" });
+    expect(
+      queuePrimary({ card: card({ kind: "action", draft: "" }), canSendToThread: false }),
+    ).toBe("work");
+  });
+
   it("labels a plain card's body by kind, and shows no panel without one", () => {
     expect(queuePanel(card({ kind: "ask", body: "x" }))).toEqual({ type: "body", label: "ask" });
     expect(queuePanel(card({ kind: "action", body: "x" }))).toEqual({

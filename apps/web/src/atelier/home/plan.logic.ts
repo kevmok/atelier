@@ -7,7 +7,7 @@ import { addDays, centralDate, deadlineSortMs, profileParts } from "../queue/tim
 import { deadlineGroup, groupHomeCards, type HomeGroup } from "./groups.logic";
 import type { HomeCardItem } from "./HomeView";
 
-import { isLive, meetingList } from "./meetingPrep.logic";
+import { isLive, leadMeeting, meetingList } from "./meetingPrep.logic";
 import { emptySweep, matchedReplies, type Sweep } from "./sweep.logic";
 const FollowUp = Schema.Struct({
   person: Schema.String,
@@ -362,7 +362,7 @@ export function focusChoices(items: readonly HomeCardItem[], day: Day, now: numb
 }
 
 export function nextPrompt(items: readonly HomeCardItem[], day: Day, now: number) {
-  const event = day.meetings[0];
+  const event = leadMeeting(day.meetings, now);
   if (event && Date.parse(event.start) - now <= 30 * 60000)
     return {
       kind: "meeting",

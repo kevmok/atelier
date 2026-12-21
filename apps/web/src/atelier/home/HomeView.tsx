@@ -28,6 +28,9 @@ import {
 import type { useSweep } from "./useSweep";
 import { PlanContext, useDayPlan } from "./DayPlan";
 import { useMeetingVisibility } from "./MeetingPrep";
+import { leadMeeting, meetingKey } from "./meetingPrep.logic";
+import { DoNext, SHOWN_STEPS, useLater } from "./DoNext";
+import { nextSteps, openSteps, type NextStep } from "./doNext.logic";
 import { useHomeTips } from "./tips";
 import { usePrompt, ViewHint, type HomeDialog } from "./Guidance";
 import { Briefing, PlanRail, Related } from "./Briefing";
@@ -51,7 +54,9 @@ import {
   type HomeGroupId,
 } from "./groups.logic";
 import { dayPart, readySummaryText, SHOW_NEEDS, type ActiveSpaceRow } from "./home.logic";
+import { hasDraft } from "./cardMeta.logic";
 import { isInPopup } from "./homeKeys";
+import { useHomeRequest, type HomeRequest } from "./homeRequest";
 import { ShortcutsDialog, ShortcutsHint, useHomeShortcuts } from "./HomeShortcuts";
 
 /** One card on Home, with what the index, the groups and the filters need to know about it. */
@@ -80,12 +85,20 @@ const INDEX_LIMIT = 8;
 const highlightTimers = new WeakMap<HTMLElement, number>();
 
 /** Scrolls to a card, moves focus to it and rings it briefly, so the eye lands on it. */
-function revealCard(anchorId: string) {
+function revealCard(anchorId: string, atDraft = false) {
   const card = document.getElementById(anchorId);
   if (card === null) return;
   const reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-  card.scrollIntoView({ behavior: reduce ? "auto" : "smooth", block: "center" });
-  card.focus({ preventScroll: true });
+  const behavior = reduce ? "auto" : "smooth";
+  const draft = atDraft ? card.querySelector<HTMLElement>("[data-card-draft]") : null;
+  if (draft) {
+    // Focus opens the whole draft, so scroll once the card has its new height.
+    draft.focus({ preventScroll: true });
+    requestAnimationFrame(() => card.scrollIntoView({ behavior, block: "start" }));
+  } else {
+    card.scrollIntoView({ behavior, block: "center" });
+    card.focus({ preventScroll: true });
+  }
   card.dataset.highlight = "";
   // A second click restarts the ring instead of letting the first click's timer cut it short.
   window.clearTimeout(highlightTimers.get(card));
@@ -162,6 +175,7 @@ function EveningSummary({ day, jump }: { day: Day; jump: (item: HomeCardItem) =>
 }
 
 function Summary({
+  next,
   evening,
   prompt,
   count,
@@ -170,6 +184,8 @@ function Summary({
   note,
   incomplete,
 }: {
+  /** What to do next, in place of the summary and Home's own suggestion. */
+  next: ReactNode;
   prompt: ReturnType<typeof usePrompt>;
   evening: ReactNode;
   incomplete: boolean;
@@ -187,7 +203,7 @@ function Summary({
       : formatRelativeTimeLabel(lastChecked, Date.parse(`${nowMinute}:00.000Z`), resolve);
   return (
     <div className="flex flex-col gap-1 text-title text-muted-foreground">
-      {evening ?? (
+      {next ?? evening ?? (
         <p className="text-pretty wrap-anywhere">
           {prompt
             ? prompt.text
@@ -202,7 +218,7 @@ function Summary({
                   })}
         </p>
       )}
-      {prompt ? (
+      {prompt && !next ? (
         <div className="mt-1 mb-1">
           <Button size="sm" onClick={prompt.run}>
             {prompt.action}
@@ -650,6 +666,15 @@ export function HomeView({
   const incomplete =
     offline || stale || connection === "connecting" || !!missingBrief || gaps.length > 0;
   const evening = world && !loading && !incomplete && isEvening(now);
+  const later = useLater(world?.fixtures ?? true, day.today);
+  const steps = world && !loading ? nextSteps(items, day, now, later.ids) : [];
+  const shownSteps = steps.slice(0, SHOWN_STEPS);
+  // Home's own suggestion must not bring back a card put off until tomorrow.
+  const putOff = new Set(
+    openSteps(items, day).flatMap((step) =>
+      later.ids.includes(step.id) && step.target.kind === "card" ? [step.target.item.key] : [],
+    ),
+  );
   const labels = {
     needs: gt`Needs you`,
     focus: gt`Focus`,
@@ -710,6 +735,22 @@ export function HomeView({
     setFilter("all");
     requestAnimationFrame(() => revealCard(item.anchorId));
   }
+  const [opening, setOpening] = useState<{ anchorId: string; draft: boolean } | null>(null);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- scrolls and moves focus once the opened card is on screen
+  useEffect(() => {
+    if (!opening) return;
+    const frame = requestAnimationFrame(() => revealCard(opening.anchorId, opening.draft));
+    return () => cancelAnimationFrame(frame);
+  }, [opening]);
+  function openCard(item: HomeCardItem) {
+    // A card already in the list opens where it is, so the view does not change underneath.
+    if (!shownKeys.includes(item.key)) {
+      setReveal(item.key);
+      setView("all");
+      setFilter("all");
+    }
+    setOpening({ anchorId: item.anchorId, draft: !!item.queue && hasDraft(item.queue) });
+  }
   const [lastTarget, setLastTarget] = useState(target);
   if (target !== lastTarget) {
     setLastTarget(target);
@@ -746,14 +787,44 @@ export function HomeView({
   }
 
   const { helpOpen, setHelpOpen } = useHomeShortcuts(scrollRef);
-  const [mode, setMode] = useState<HomeDialog>(null);
+  const [mode, setDialog] = useState<HomeDialog>(null);
+  const [prepFor, setPrepFor] = useState<string | null>(null);
+  function setMode(next: HomeDialog) {
+    setPrepFor(null);
+    setDialog(next);
+  }
+  function openPrep(meeting: string) {
+    setPrepFor(meeting);
+    setDialog("prep");
+  }
+  function openStep({ target: next }: NextStep) {
+    if (next.kind === "card") openCard(next.item);
+    else if (next.kind === "meeting") openPrep(meetingKey(next.event));
+  }
+  const request = useHomeRequest((state) => (world?.fixtures ? null : state.request));
+  const [lastRequest, setLastRequest] = useState<HomeRequest | null>(null);
+  if (request !== lastRequest) {
+    setLastRequest(request);
+    const item = items.find((i) => i.key === request?.card);
+    const event = day.meetings.find((m) => meetingKey(m) === request?.meeting);
+    if (item) {
+      setMode(null);
+      openCard(item);
+    } else if (event) openPrep(meetingKey(event));
+  }
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- clears a clicked reminder's request, so opening Home later does not repeat it
+  useEffect(() => {
+    if (!request) return;
+    useHomeRequest.setState({ request: null });
+    if (!request.card && !request.meeting) scrollRef.current?.scrollTo({ top: 0 });
+  }, [request]);
   const [tips, setTips] = useHomeTips(world?.fixtures ?? true);
   const openGuide = () => {
     setHelpOpen(false);
     setMode("guide");
   };
   const prompt = usePrompt({
-    items,
+    items: items.filter((item) => !putOff.has(item.key)),
     day,
     now,
     incomplete: !world || !tips || loading || incomplete,
@@ -761,7 +832,15 @@ export function HomeView({
     jump,
     setMode,
   });
-  const currentPrompt = prompt?.kind === "focus" && view === "focus" ? null : prompt;
+  const currentPrompt =
+    shownSteps.length || (prompt?.kind === "focus" && view === "focus") ? null : prompt;
+  const lead = leadMeeting(day.meetings, now);
+  // Said once: not when the suggestion above is already about this call.
+  const upNext =
+    currentPrompt?.kind === "meeting" ||
+    shownSteps.some(({ target: next }) => next.kind === "meeting" && next.event === lead)
+      ? undefined
+      : lead;
   return (
     <div
       ref={scrollRef}
@@ -789,6 +868,11 @@ export function HomeView({
             <div className="flex min-w-0 flex-col gap-2 @5xl:gap-5">
               <Greeting />
               <Summary
+                next={
+                  shownSteps.length ? (
+                    <DoNext steps={shownSteps} onOpen={openStep} later={later} />
+                  ) : null
+                }
                 evening={
                   evening && !currentPrompt ? <EveningSummary day={day} jump={jump} /> : null
                 }
@@ -808,11 +892,11 @@ export function HomeView({
                     {offline
                       ? gt`Queue offline. Retrying automatically.`
                       : !lastChecked
-                        ? gt`Last successful sweep unknown.`
+                        ? gt`Not checked yet.`
                         : stale
-                          ? gt`Sweep overdue. Recent changes may be missing.`
+                          ? gt`The last check is late. Recent changes may be missing.`
                           : missingBrief
-                            ? gt`Waiting for the latest briefing.`
+                            ? gt`Waiting for the latest update.`
                             : gt`Could not check ${{ sources: gaps.join(", ") }}.`}
                   </span>
                   {offline ? (
@@ -834,6 +918,9 @@ export function HomeView({
                   setTips={setTips}
                   incomplete={incomplete || loading}
                   promptKind={currentPrompt?.kind}
+                  suggesting={shownSteps.length > 0}
+                  upNext={upNext}
+                  prepFor={prepFor}
                   saveFocus={(pins) => {
                     controls.save((p) => ({ ...p, date: day.today, pins }));
                     setMode(null);

@@ -10,23 +10,18 @@ import { CollapsibleSectionHeader } from "../components/ui/collapsible-section-h
 import { useSidebarMobile } from "../components/ui/sidebar";
 import { useLocalStorage } from "../hooks/useLocalStorage";
 import { useNowMinute } from "../hooks/useNowMinute";
-import { useQuietThreadShells } from "../state/entities";
-import { useDayPlan } from "./home/DayPlan";
-import { queueItem, SHOW_NEEDS } from "./home/home.logic";
+import { SHOW_NEEDS } from "./home/home.logic";
 import { useLiveSweep } from "./home/LiveSweep";
-import { buildDay } from "./home/plan.logic";
+import { useLiveDay } from "./home/useLiveDay";
 import { cn } from "~/lib/utils";
 import { buildThreadRouteParams } from "../threadRoutes";
 import { formatRelativeTime } from "../timestampFormat";
 import type { AttentionStatus, NeedsYouEntry } from "./needsYou.logic";
-import { useLiveQueueStore } from "./queue/liveQueue";
-import { visibleCards } from "./queue/store";
 import { SidebarNav, SIDEBAR_ROW_CLASS } from "./sidebar/SidebarNav";
 import { spaceForThread } from "./sidebar/sidebar.logic";
 import type { Space } from "./spaces/model";
 import { useLiveSpacesStore } from "./spaces/store";
-import { useNeedsYouEntries, useTurnRows } from "./state";
-import { withoutCoveredAsks } from "./turns/coveredCards.logic";
+import { useTurnRows } from "./state";
 import { TurnMark, type Turn } from "./turns/TurnMark";
 import type { TurnRow } from "./turns/turns.logic";
 import { StatusDot } from "./ui";
@@ -161,30 +156,10 @@ function TurnSection({
 }
 
 export function LiveSidebarNav({ threadCount }: { threadCount: number }) {
-  const spaces = useStore(useLiveSpacesStore(), (state) => state.spaces);
-  const queueStore = useLiveQueueStore();
   const { sweep } = useLiveSweep();
-  const { plan } = useDayPlan(false);
-  const threads = useQuietThreadShells();
-  const now = Date.parse(`${useNowMinute()}:00.000Z`);
-  const yourTurn = new Set<string>(useNeedsYouEntries().map((entry) => entry.thread.id));
-  const cards = withoutCoveredAsks(
-    visibleCards(
-      useStore(queueStore, (state) => state.cards),
-      useStore(queueStore, (state) => state.hidden),
-    ),
-    threads,
-    yourTurn,
-  );
-  const decisions = buildDay(
-    cards.map((card) => queueItem(card, spaces)),
-    plan,
-    threads,
-    now,
-    sweep.brief,
-  ).needs.size;
+  const { day } = useLiveDay(sweep.brief);
   const sample = useFixtureRoute();
-  return <SidebarNav needsCount={sample ? 0 : threadCount + decisions} />;
+  return <SidebarNav needsCount={sample ? 0 : threadCount + day.needs.size} />;
 }
 
 /** Every thread in play under one of three marks: your turn, working, finished. */

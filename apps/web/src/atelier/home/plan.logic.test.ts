@@ -1,5 +1,7 @@
 import {
   isLive,
+  isPickedOver,
+  leadMeeting,
   meetingKey,
   meetingList,
   belongsToMeeting,
@@ -338,6 +340,43 @@ it("keeps overlapping calls in Home until each scheduled end", () => {
   const end = Date.parse(sync.end);
   expect(isLive(sync, end)).toBe(false);
   expect(buildDay([], emptyPlan, [], end, sweep).meetings).toEqual([second]);
+});
+it("leads with the call to go to when two overlap, and never with one to skip", () => {
+  const at = (time: string) => `2026-12-14T${time}Z`;
+  const first = { title: "First", start: at("16:20"), end: at("17:00") };
+  const second = { title: "Second", start: at("16:20"), end: at("16:50") };
+  const go = { go: true, why: "You own it." };
+  const skip = { go: false, why: "Read the notes." };
+  const list = (...meetings: (typeof first & { choice?: typeof go })[]) =>
+    meetingList(meetings, [], now, []).meetings;
+  const picked = { ...second, choice: go };
+  const skipped = { ...first, choice: skip };
+  expect(list(first, picked)).toEqual([picked, first]);
+  expect(list(skipped, second)).toEqual([second, skipped]);
+  expect(isPickedOver(picked, [first, picked])).toBe(true);
+  expect(isPickedOver(picked, [picked])).toBe(false);
+  expect(leadMeeting([skipped, second], now)).toBe(second);
+  expect(leadMeeting([skipped], now)).toBeUndefined();
+  const early = { ...first, start: at("15:50") };
+  // The picked one starts later, so the call in progress still leads until then.
+  expect(leadMeeting([early, picked], now)).toBe(early);
+  expect(leadMeeting([early, picked], Date.parse(picked.start))).toBe(picked);
+  const day = buildDay([], emptyPlan, [], now, { ...emptySweep, meetings: [skipped, picked] });
+  expect(nextPrompt([], day, now)).toMatchObject({ kind: "meeting", event: picked });
+});
+it("gives the discussion its background with sources", () => {
+  const event = {
+    ...sync,
+    background: [
+      { text: "Sam promised a date.", url: "https://example.com/notes" },
+      { text: "The venue is free." },
+    ],
+  };
+  const text = meetingMessage(event, [], "", "Today", now);
+  expect(text).toContain(
+    "Background\n- Sam promised a date. (https://example.com/notes)\n- The venue is free.\n\nTalking points",
+  );
+  expect(meetingMessage(sync, [], "", "Today", now)).not.toContain("Background");
 });
 it("hides just one occurrence across refreshes, including its prep task", () => {
   const later = { ...sync, start: "2026-12-15T15:45Z", end: "2026-12-15T16:15Z" };

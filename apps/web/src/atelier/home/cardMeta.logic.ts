@@ -117,8 +117,12 @@ export type QueuePanel =
   | { readonly type: "body"; readonly label: "ask" | "todo" | "followup" | "context" }
   | { readonly type: "none" };
 
+export function hasDraft(card: Pick<QueueCard, "draft">): boolean {
+  return !!card.draft?.trim();
+}
+
 export function queuePanel(card: Pick<QueueCard, "kind" | "body" | "draft">): QueuePanel {
-  if (card.kind === "unsent_draft" && card.draft !== null) {
+  if (hasDraft(card)) {
     return { type: "draft", context: card.body };
   }
   if (card.body === null) return { type: "none" };
@@ -141,9 +145,9 @@ export function queuePanel(card: Pick<QueueCard, "kind" | "body" | "draft">): Qu
 export type QueuePrimary = "copy" | "send-to-thread" | "work";
 
 export function queuePrimary(input: {
-  readonly card: Pick<QueueCard, "kind" | "draft">;
+  readonly card: Pick<QueueCard, "draft">;
   readonly canSendToThread: boolean;
 }): QueuePrimary {
-  if (input.card.kind === "unsent_draft" && input.card.draft !== null) return "copy";
+  if (hasDraft(input.card)) return "copy";
   return input.canSendToThread ? "send-to-thread" : "work";
 }

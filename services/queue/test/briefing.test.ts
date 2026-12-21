@@ -20,6 +20,14 @@ const meeting = {
   space: "orchard",
 };
 const outcome = { title: "Get ready for the swap", cards: [wait.card] };
+const step = {
+  id: "seed-labels",
+  card: wait.card,
+  say: "Send Kit the label list.",
+  how: "The draft is ready. Add the two new seeds.",
+  minutes: 5,
+  remindAt: "2030-01-08T09:30:00+01:00",
+};
 const reply = {
   card: wait.card,
   person: wait.person,
@@ -57,6 +65,41 @@ test("partial saves preserve other sections and only a Home refresh advances at 
   const updated = store.patchBriefing({ meetings: [], waiting: [wait], calendarUnavailable: true });
   assert.deepEqual(updated, { ...next, meetings: [], waiting: [wait], calendarUnavailable: true });
   assert.equal(events.length, 3);
+});
+
+test("a guide and meeting advice are saved whole, and only a new guide moves guideAt", (t) => {
+  const db = openDb(":memory:");
+  t.after(() => db.close());
+  let clock = Date.parse("2030-01-08T07:00:00Z");
+  const store = createStore({ db, now: () => clock });
+  const guide = [
+    step,
+    { id: "swap-prep", meeting: meeting.url, say: "Get ready for the swap." },
+    { id: "water", say: "Water the seedlings." },
+  ];
+  const advised = {
+    ...meeting,
+    choice: { go: true, why: "You are bringing the tables." },
+    background: [
+      { text: "Kit asked for two tables.", url: "https://example.com/notes/swap" },
+      { text: "The hall opens at nine." },
+    ],
+  };
+  const first = store.patchBriefing({ guide, meetings: [advised] });
+  assert.deepEqual(first.guide, guide);
+  assert.deepEqual(first.meetings, [advised]);
+  assert.equal(first.guideAt, new Date(clock).toISOString());
+
+  clock += 60000;
+  const next = store.patchBriefing({ meetings: [meeting] });
+  assert.deepEqual(next, {
+    ...first,
+    at: new Date(clock).toISOString(),
+    meetings: [meeting],
+  });
+  const cleared = store.patchBriefing({ guide: [] });
+  assert.deepEqual(cleared.guide, []);
+  assert.equal(cleared.guideAt, next.at);
 });
 
 test("the local brief survives reopening SQLite and stays separate from Desk settings", (t) => {
@@ -97,6 +140,19 @@ test("invalid and oversized sections cannot partially overwrite the brief or not
     {},
     { at: "2030-01-07T14:00:00Z" },
     { signalsAt: wait.since },
+    { guideAt: wait.since },
+    { guide: null },
+    { guide: Array.from({ length: 6 }, (_, i) => ({ ...step, id: `step-${i}` })) },
+    { guide: [step, step] },
+    { guide: [{ ...step, id: "" }] },
+    { guide: [{ ...step, say: " " }] },
+    { guide: [{ ...step, meeting: meeting.url }] },
+    { guide: [{ id: "call", say: "Get ready.", meeting: "http://example.com/call" }] },
+    { guide: [{ ...step, minutes: 0 }] },
+    { guide: [{ ...step, minutes: 2.5 }] },
+    { guide: [{ ...step, minutes: "5" }] },
+    { guide: [{ ...step, remindAt: "09:30" }] },
+    { guide: [{ ...step, done: true }] },
     { signals: [{ card: "a", state: "done" }] },
     {
       signals: [
@@ -118,6 +174,15 @@ test("invalid and oversized sections cannot partially overwrite the brief or not
     { meetings: [{ ...meeting, url: "javascript:alert(1)" }] },
     { meetings: [{ ...meeting, prep: "x".repeat(6001) }] },
     { meetings: [{ ...meeting, cardIds: [""] }] },
+    { meetings: [{ ...meeting, choice: true }] },
+    { meetings: [{ ...meeting, choice: { go: "yes", why: "You own it." } }] },
+    { meetings: [{ ...meeting, choice: { go: false } }] },
+    { meetings: [{ ...meeting, background: ["Kit asked."] }] },
+    { meetings: [{ ...meeting, background: [{ text: "Kit asked.", url: "ftp://example.com" }] }] },
+    {
+      meetings: [{ ...meeting, background: [{ text: "x", url: "https://me:pw@example.com" }] }],
+    },
+    { meetings: [{ ...meeting, background: Array(11).fill({ text: "Kit asked." }) }] },
     { meetings: [{ ...meeting, talkingPoints: Array(21).fill("Point") }] },
     { meetings: Array(101).fill(meeting) },
     { meetings: Array(60).fill(huge) },

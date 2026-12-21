@@ -432,7 +432,7 @@ export function buildServer(): McpServer {
     {
       title: "Read the local Home briefing",
       description:
-        "Read the current meetings, outcomes, replies, waiting list and refresh time. " +
+        "Read what to do next, the current meetings, outcomes, replies, waiting list and refresh time. " +
         "An empty at means no briefing has been published. Use the waiting list only for approved reply checks.",
       inputSchema: z.strictObject({}),
       annotations: { readOnlyHint: true, openWorldHint: false },
@@ -457,6 +457,24 @@ export function buildServer(): McpServer {
     space: z.string().min(1).max(300).optional(),
     url: url.optional().describe("HTTPS calendar event link"),
     prep: z.string().min(1).max(6000).optional(),
+    choice: z
+      .strictObject({ go: z.boolean(), why: z.string().min(1).max(500) })
+      .optional()
+      .describe("Whether to go, and why. Use it when calls overlap or one can be skipped"),
+    background: z
+      .array(z.strictObject({ text: z.string().min(1).max(500), url: url.optional() }))
+      .max(10)
+      .optional()
+      .describe("Short facts to know before the call, each with its source. Home shows four"),
+  });
+  const step = z.strictObject({
+    id: z.string().min(1).max(300).describe("Stable. Keep it while the item stays the same"),
+    card: card.optional(),
+    meeting: url.optional().describe("The calendar link of one of the meetings. Not with card"),
+    say: z.string().min(1).max(300).describe("What to do, in one short sentence"),
+    how: z.string().min(1).max(1000).optional().describe("How to do it"),
+    minutes: z.number().int().min(1).max(480).optional(),
+    remindAt: time.optional().describe("When to remind. Calls already get a reminder"),
   });
   const outcome = z.strictObject({ title, cards: z.array(card).max(100) });
   const matchedReply = z.strictObject({
@@ -473,6 +491,11 @@ export function buildServer(): McpServer {
         "section replaces its full list. Omit sections to keep them, or send [] to clear one. " +
         "Send at least one section or calendarUnavailable. The queue sets at. Only Home edits waiting.",
       inputSchema: z.strictObject({
+        guide: z
+          .array(step)
+          .max(5)
+          .optional()
+          .describe("What to do next, most important first. Home shows three"),
         meetings: z.array(meeting).max(100).optional(),
         outcomes: z.array(outcome).max(50).optional(),
         signals: z

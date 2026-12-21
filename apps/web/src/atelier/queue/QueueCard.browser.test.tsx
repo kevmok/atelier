@@ -161,6 +161,22 @@ it("removes a card on Done before the server answers, resolves it, and Undo reop
   });
 });
 
+it("says a draft is ready on any kind of card, and copies it", async () => {
+  const [card] = fixtureQueueCards(FIXTURE_NOW_MS).filter((c) => c.id === QUEUE_FIXTURE_IDS.ask);
+  const store = createQueueStore([{ ...card!, draft: "Hi Sam, yes. Ask about pricing last." }]);
+  using clipboard = stubClipboardWrite();
+  await using screen = await render(<Harness store={store} onCall={() => {}} />);
+  await expect.element(screen.getByText("draft ready")).toBeVisible();
+  await expect
+    .element(screen.getByRole("textbox", { name: /^Draft for Sam: should we ask/ }))
+    .toHaveValue("Hi Sam, yes. Ask about pricing last.");
+  await userEvent.click(screen.getByRole("button", { name: "Copy draft" }));
+  await vi.waitFor(() =>
+    expect(clipboard.writeText).toHaveBeenCalledWith("Hi Sam, yes. Ask about pricing last."),
+  );
+  toastManager.close();
+});
+
 it("snoozes until the next morning at the configured start of work", async () => {
   const { cards, ui } = setup([QUEUE_FIXTURE_IDS.ask]);
   using server = mockQueueServer(cards);

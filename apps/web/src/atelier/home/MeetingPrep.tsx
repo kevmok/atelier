@@ -1,11 +1,17 @@
 import { profile, storageKeyFor } from "../profile";
 import * as Schema from "effect/Schema";
 import { T, useGT } from "gt-react";
-import { ArrowUpRightIcon, MessageSquareIcon } from "lucide-react";
+import {
+  ArrowUpRightIcon,
+  CircleCheckIcon,
+  CircleSlashIcon,
+  MessageSquareIcon,
+} from "lucide-react";
 import { useState } from "react";
 import { Button } from "~/components/ui/button";
 import { Textarea } from "~/components/ui/textarea";
 import { useLocalStorage } from "~/hooks/useLocalStorage";
+import { cn } from "~/lib/utils";
 import { formatMeetingDate } from "../spaces/meetings/meetings.logic";
 import type { SpacesWorld } from "../spaces/world";
 import { WorkWorldGate } from "../work/WorkWorldGate";
@@ -15,9 +21,13 @@ import type { HomeCardItem } from "./HomeView";
 import { MeetingSchema, type Meeting } from "./sweep.logic";
 import type { Day } from "./plan.logic";
 import {
+  backgroundFacts,
   belongsToMeeting,
+  clockTime,
   discussionPoints,
   isLive,
+  isPickedOver,
+  leadMeeting,
   meetingKey,
   meetingMessage,
 } from "./meetingPrep.logic";
@@ -40,6 +50,8 @@ interface Props {
   items: readonly HomeCardItem[];
   now: number;
   world: SpacesWorld;
+  /** The call to open on, by its key; null opens the next one. */
+  prepFor: string | null;
   setHiddenMeetings: ReturnType<typeof useMeetingVisibility>[1];
   jump: (item: HomeCardItem) => void;
   busy: boolean;
@@ -127,6 +139,7 @@ export function MeetingPrep({
   items,
   now,
   world,
+  prepFor,
   setHiddenMeetings,
   jump,
   busy,
@@ -135,7 +148,13 @@ export function MeetingPrep({
 }: Props) {
   const gt = useGT();
   const [book, save] = useLocalStorage(storageKey(world.fixtures) + ":notes", {}, Notebook);
-  const [selected, select] = useState<Meeting | null>(() => day.meetings[0] ?? null);
+  const [selected, select] = useState<Meeting | null>(
+    () =>
+      day.meetings.find((m) => meetingKey(m) === prepFor) ??
+      leadMeeting(day.meetings, now) ??
+      day.meetings[0] ??
+      null,
+  );
   const [discussion, setDiscussion] = useState<{ event: Meeting; message: string } | null>(null);
   const [showSaved, setShowSaved] = useState(false);
   const [showHidden, setShowHidden] = useState(false);
@@ -204,6 +223,7 @@ export function MeetingPrep({
   }
   function row(m: Meeting) {
     const id = meetingKey(m);
+    const skipped = m.choice?.go === false && day.meetings.includes(m);
     return (
       <button
         key={id}
@@ -220,21 +240,34 @@ export function MeetingPrep({
           ) : null}
           {formatMeetingDate(m.start, now)}
         </span>
-        <span className="line-clamp-2 w-full font-medium wrap-anywhere">{m.title}</span>
+        <span
+          className={cn(
+            "line-clamp-2 w-full font-medium wrap-anywhere",
+            skipped && "font-normal text-muted-foreground",
+          )}
+        >
+          {m.title}
+        </span>
+        {skipped ? (
+          <span className="text-xs text-muted-foreground">
+            <T>Skip this one</T>
+          </span>
+        ) : isPickedOver(m, day.meetings) ? (
+          <span className="flex items-center gap-1 text-xs font-medium text-success">
+            <CircleCheckIcon aria-hidden className="size-3.5" />
+            <T>Go to this one</T>
+          </span>
+        ) : null}
       </button>
     );
   }
   const related = event ? items.filter((i) => belongsToMeeting(i, event)) : [];
+  const facts = event ? backgroundFacts(event) : [];
   const scheduled = day.meetings.some((m) => meetingKey(m) === key);
   const when = event
     ? formatMeetingDate(event.start, now) +
       (event.end && Date.parse(event.end) > Date.parse(event.start)
-        ? " – " +
-          new Intl.DateTimeFormat("en-US", {
-            timeZone: profile.timeZone,
-            hour: "numeric",
-            minute: "2-digit",
-          }).format(Date.parse(event.end))
+        ? " – " + clockTime(event.end)
         : "")
     : "";
   return (
@@ -291,11 +324,11 @@ export function MeetingPrep({
           </div>
           <p className="mt-2 text-xs text-muted-foreground">
             {!world.fixtures && !profile.workflows.includes("meetings")
-              ? gt`Calendar briefs are off in your profile.`
+              ? gt`Meeting prep is off in your profile.`
               : day.sweep.calendarUnavailable
                 ? gt`Calendar unavailable`
                 : !day.sweep.at
-                  ? gt`No calendar brief yet`
+                  ? gt`Calendar not checked yet`
                   : gt`Checked ${{ time: formatMeetingDate(day.sweep.at, now) }}`}
           </p>
         </aside>
@@ -315,6 +348,49 @@ export function MeetingPrep({
                 <p className="leading-relaxed text-muted-foreground">{event.prep}</p>
               ) : null}
             </div>
+            {scheduled && event.choice ? (
+              <p className="flex items-start gap-2 text-pretty">
+                {event.choice.go ? (
+                  <CircleCheckIcon aria-hidden className="mt-0.5 size-4 shrink-0 text-success" />
+                ) : (
+                  <CircleSlashIcon
+                    aria-hidden
+                    className="mt-0.5 size-4 shrink-0 text-muted-foreground"
+                  />
+                )}
+                <span className="min-w-0">
+                  <strong className="font-medium">
+                    {event.choice.go ? gt`Go to this one.` : gt`Skip this one.`}
+                  </strong>{" "}
+                  <span className="text-muted-foreground">{event.choice.why}</span>
+                </span>
+              </p>
+            ) : null}
+            {facts.length ? (
+              <div>
+                <h4 className="mb-2 font-medium">
+                  <T>Background</T>
+                </h4>
+                <ul className="list-disc space-y-2 ps-4 text-pretty marker:text-muted-foreground">
+                  {facts.map(({ text, url }) => (
+                    <li key={text}>
+                      {url ? (
+                        <a
+                          href={url}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="underline decoration-border underline-offset-4 hover:decoration-foreground"
+                        >
+                          {text} <ArrowUpRightIcon aria-hidden className="inline size-3.5" />
+                        </a>
+                      ) : (
+                        text
+                      )}
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            ) : null}
             <div>
               <h4 className="mb-2 font-medium">
                 <T>Talking points</T>

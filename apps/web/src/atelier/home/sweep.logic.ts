@@ -4,6 +4,11 @@ import { centralDate, deadlineSortMs, addDays } from "../queue/time.logic";
 import type { HomeCardItem } from "./HomeView";
 import type { Day, Plan } from "./plan.logic";
 
+const ChoiceSchema = Schema.Struct({ go: Schema.Boolean, why: Schema.optional(Schema.String) });
+const BackgroundSchema = Schema.Struct({
+  text: Schema.String,
+  url: Schema.optional(Schema.String),
+});
 export const MeetingSchema = Schema.Struct({
   title: Schema.String,
   start: Schema.String,
@@ -13,12 +18,35 @@ export const MeetingSchema = Schema.Struct({
   space: Schema.optional(Schema.String),
   url: Schema.optional(Schema.String),
   prep: Schema.optional(Schema.String),
+  choice: Schema.optional(ChoiceSchema),
+  background: Schema.optional(Schema.Array(BackgroundSchema)),
 });
 // Only the sample Home adds starter notes. Real briefs never populate the private notebook.
 export type Meeting = typeof MeetingSchema.Type & { readonly sampleNotes?: string };
 
+const GuideItemSchema = Schema.Struct({
+  id: Schema.String,
+  card: Schema.optional(Schema.String),
+  meeting: Schema.optional(Schema.String),
+  say: Schema.String,
+  how: Schema.optional(Schema.String),
+  minutes: Schema.optional(Schema.Number),
+  remindAt: Schema.optional(Schema.String),
+});
+/** One thing to do next, in the words of the agent that prepared the day. */
+export type GuideItem = typeof GuideItemSchema.Type;
+const GUIDE_LIMIT = 5;
+
+// An agent writes these three parts. They are read one by one, so a bad one never costs the rest.
+const RawMeeting = Schema.Struct({
+  ...MeetingSchema.fields,
+  choice: Schema.optional(Schema.Unknown),
+  background: Schema.optional(Schema.Unknown),
+});
 const Brief = Schema.Struct({
   at: Schema.String,
+  guideAt: Schema.optional(Schema.String),
+  guide: Schema.optional(Schema.Unknown),
   calendarUnavailable: Schema.optional(Schema.Boolean),
   unavailable: Schema.optional(Schema.Array(Schema.String)),
   signalsAt: Schema.optional(Schema.String),
@@ -30,7 +58,7 @@ const Brief = Schema.Struct({
       }),
     ),
   ),
-  meetings: Schema.Array(MeetingSchema),
+  meetings: Schema.Array(RawMeeting),
   outcomes: Schema.Array(
     Schema.Struct({ title: Schema.String, cards: Schema.Array(Schema.String) }),
   ),
@@ -38,10 +66,53 @@ const Brief = Schema.Struct({
     Schema.Struct({ card: Schema.String, person: Schema.String, url: Schema.String }),
   ),
 });
-export type Sweep = typeof Brief.Type;
+export type Sweep = Omit<typeof Brief.Type, "guide" | "meetings"> & {
+  readonly guide?: readonly GuideItem[];
+  readonly meetings: readonly Meeting[];
+};
 export const emptySweep: Sweep = { at: "", meetings: [], outcomes: [], replies: [] };
 
 const isBrief = Schema.is(Brief);
+const isGuideItem = Schema.is(GuideItemSchema);
+const isChoice = Schema.is(ChoiceSchema);
+const isBackground = Schema.is(BackgroundSchema);
+
+function isSafeLink(link: string) {
+  try {
+    const url = new URL(link);
+    return url.protocol === "https:" && !url.username && !url.password;
+  } catch {
+    return false;
+  }
+}
+
+function readGuide(raw: unknown): readonly GuideItem[] {
+  if (!Array.isArray(raw)) return [];
+  const seen = new Set<string>();
+  return raw
+    .filter(isGuideItem)
+    .filter((item) => {
+      const { id, say, minutes, remindAt } = item;
+      if (!id.trim() || !say.trim() || seen.has(id)) return false;
+      if (minutes !== undefined && !(Number.isFinite(minutes) && minutes > 0)) return false;
+      if (remindAt !== undefined && !Number.isFinite(Date.parse(remindAt))) return false;
+      seen.add(id);
+      return true;
+    })
+    .slice(0, GUIDE_LIMIT);
+}
+
+function readMeeting({ choice, background, ...meeting }: typeof RawMeeting.Type): Meeting {
+  const facts = (Array.isArray(background) ? background : [])
+    .filter(isBackground)
+    .filter(({ text }) => text.trim())
+    .map(({ text, url }) => (url && isSafeLink(url) ? { text, url } : { text }));
+  return {
+    ...meeting,
+    ...(isChoice(choice) ? { choice } : {}),
+    ...(facts.length ? { background: facts } : {}),
+  };
+}
 
 interface BriefSections {
   readonly meetings: boolean;
@@ -77,9 +148,11 @@ export function readBrief(
   try {
     const b: unknown = typeof contents === "string" ? JSON.parse(contents) : contents;
     if (!isBrief(b) || !Number.isFinite(Date.parse(b.at))) return emptySweep;
+    const guide = sections.outcomes ? readGuide(b.guide) : [];
     // Select explicitly so the queue's waiting list and disabled workflows never enter Home state.
     return {
       at: b.at,
+      ...(guide.length ? { guide, guideAt: b.guideAt ?? b.at } : {}),
       ...(sections.triage && b.signals
         ? { signals: b.signals, signalsAt: b.signalsAt ?? b.at }
         : {}),
@@ -92,6 +165,7 @@ export function readBrief(
       meetings: (sections.meetings ? b.meetings : [])
         .filter((m) => m.title.trim() && Number.isFinite(Date.parse(m.start)))
         .toSorted((a, b) => Date.parse(a.start) - Date.parse(b.start))
+        .map(readMeeting)
         .map((m) =>
           m.url &&
           !/^https:\/\/(?:calendar\.(?:notion\.so|google\.com)|outlook\.(?:office|live)\.com)\//i.test(

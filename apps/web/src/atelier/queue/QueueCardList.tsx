@@ -70,7 +70,7 @@ export function useQueueCardActions(
         explain && tip === "snooze" && next.snoozed_until
           ? gt`Back on Home at ${{ when: formatMeetingDate(next.snoozed_until, Date.now()) }}.`
           : explain && tip === "dismiss" && profile.workflows.length > 0 && !profile.demo
-            ? gt`Your reason helps the next sweep filter similar suggestions.`
+            ? gt`Your reason helps filter similar suggestions next time.`
             : card.title,
       timeout: 8000,
       actionProps: {

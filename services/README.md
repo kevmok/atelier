@@ -91,7 +91,8 @@ Read the brief with `get_home_brief` first. After the user approves the change, 
 
 | Section | Expected value |
 | --- | --- |
-| `meetings` | Up to 100 entries with `title` and `start`. Optional fields are `end`, `talkingPoints`, `cardIds`, `space`, `url` and `prep`. |
+| `guide` | Up to 5 things to do next, most important first. See [Do this next](#do-this-next). The queue sets `guideAt` when this list changes. |
+| `meetings` | Up to 100 entries with `title` and `start`. Optional fields are `end`, `talkingPoints`, `cardIds`, `space`, `url`, `prep`, `choice` and `background`. |
 | `outcomes` | Up to 50 entries with `title` and `cards`, a list of Home card keys. |
 | `signals` | Up to 500 entries. Each has a unique `card` ID and a `state` of `overdue`, `waiting` or `optional`. The queue sets `signalsAt` when this list changes. Home ignores a signal if its card changed later. |
 | `unavailable` | Up to 50 source names that need another check. Send `[]` after you check them all. |
@@ -99,9 +100,44 @@ Read the brief with `get_home_brief` first. After the user approves the change, 
 | `calendarUnavailable` | Boolean. Set it back to `false` when calendar access returns. |
 | `waiting` | Home saves up to 500 entries with `card`, `person`, `date` (`YYYY-MM-DD`) and `since`. Agents can read these for approved reply checks. |
 
-Use ISO timestamps with `Z` or a UTC offset for `start`, `end` and `since`. End times must follow start times. Supply HTTPS links without credentials, up to 20 talking points per meeting and up to 100 card keys per meeting or outcome. The queue rejects invalid fields and snapshots larger than 1 MiB without changing the saved brief.
+Use ISO timestamps with `Z` or a UTC offset for `start`, `end`, `remindAt` and `since`. End times must follow start times. Supply HTTPS links without credentials, up to 20 talking points per meeting and up to 100 card keys per meeting or outcome. The queue rejects invalid fields and snapshots larger than 1 MiB without changing the saved brief.
 
-`PATCH /briefing` accepts at least one section and returns the full saved object. Only the queue assigns `at`. Each briefing refresh updates that UTC timestamp and sends a `briefing.updated` event containing just the event type. A `waiting`-only save leaves the timestamp alone and sends no event. The MCP update tool rejects `waiting` and `at` and returns `{result: "updated", at}` on success.
+`PATCH /briefing` accepts at least one section and returns the full saved object. Only the queue assigns `at`. Each briefing refresh updates that UTC timestamp and sends a `briefing.updated` event containing just the event type. A `waiting`-only save leaves the timestamp alone and sends no event. The MCP update tool rejects `waiting`, `at`, `guideAt` and `signalsAt` and returns `{result: "updated", at}` on success.
+
+#### Do this next
+
+`guide` puts the next few things to do at the top of Home, in your agent's words.
+
+```json
+{
+  "guide": [
+    {
+      "id": "seed-labels",
+      "card": "queue:1",
+      "say": "Send Kit the label list.",
+      "how": "The draft is ready. Add the two new seeds, then send it.",
+      "minutes": 5,
+      "remindAt": "2030-01-08T09:30:00+01:00"
+    }
+  ]
+}
+```
+
+| Field | Expected value |
+| --- | --- |
+| `id` | A stable name, unique in the list. Keep it while the item stays the same. **Later** hides an item by its `id` until the next day. |
+| `say` | What to do, in one short sentence. |
+| `how` | Optional. The way to do it. |
+| `minutes` | Optional. A whole number from 1 to 480. |
+| `card` | Optional. The Home card to open. |
+| `meeting` | Optional. The `url` of a meeting in `meetings`, to open its prep. Use `card` or `meeting`, not both. |
+| `remindAt` | Optional. When to show a desktop notification. |
+
+Home shows the first three items. It leaves out an item once its card closes or its meeting ends. It goes back to its own suggestion when the list is from another day, or more than three hours old during work hours.
+
+Home also reminds you 10 minutes before each meeting. Reminders need T3 Code to be open, with its notifications turned on and allowed by your system. A reminder more than 15 minutes late is skipped.
+
+Two meeting fields help you walk in ready. `choice` is `{"go": true, "why": "..."}` and says whether to go. A meeting with `"go": false` gets no reminder. `background` is up to 10 facts as `{"text": "...", "url": "..."}`, where `url` is optional. Home shows the first four.
 
 ### Sweep runs
 

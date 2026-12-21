@@ -12,10 +12,24 @@ interface Meeting {
   space?: string;
   url?: string;
   prep?: string;
+  choice?: { go: boolean; why: string };
+  background?: { text: string; url?: string }[];
+}
+
+interface GuideItem {
+  id: string;
+  card?: string;
+  meeting?: string;
+  say: string;
+  how?: string;
+  minutes?: number;
+  remindAt?: string;
 }
 
 export interface Briefing {
   at: string;
+  guideAt?: string;
+  guide?: GuideItem[];
   calendarUnavailable?: boolean;
   unavailable?: string[];
   signalsAt?: string;
@@ -63,8 +77,8 @@ function timestamp(item: Json, key: string): string {
   return value;
 }
 
-function link(item: Json): string {
-  const value = reqString(item, "url", 4096);
+function link(item: Json, key = "url"): string {
+  const value = reqString(item, key, 4096);
   const url = URL.parse(value);
   if (
     !/^https:\/\/[^\s]+$/i.test(value) ||
@@ -73,7 +87,7 @@ function link(item: Json): string {
     url.username ||
     url.password
   )
-    throw bad("url must be an HTTPS link without credentials");
+    throw bad(`${key} must be an HTTPS link without credentials`);
   return value;
 }
 
@@ -87,6 +101,8 @@ function meeting(value: unknown): Meeting {
     "space",
     "url",
     "prep",
+    "choice",
+    "background",
   ]);
   const out: Meeting = { title: reqString(o, "title", 500), start: timestamp(o, "start") };
   if ("end" in o) {
@@ -98,7 +114,50 @@ function meeting(value: unknown): Meeting {
   if ("space" in o) out.space = reqString(o, "space", 300);
   if ("url" in o) out.url = link(o);
   if ("prep" in o) out.prep = reqString(o, "prep", 6000);
+  if ("choice" in o) {
+    const choice = object(o.choice, "choice", ["go", "why"]);
+    if (typeof choice.go !== "boolean") throw bad("go must be boolean");
+    out.choice = { go: choice.go, why: reqString(choice, "why", 500) };
+  }
+  if ("background" in o) {
+    out.background = list(o.background, "background", 10, (value) => {
+      const fact = object(value, "background item", ["text", "url"]);
+      const text = reqString(fact, "text", 500);
+      return "url" in fact ? { text, url: link(fact) } : { text };
+    });
+  }
   return out;
+}
+
+function guide(value: unknown): GuideItem[] {
+  const seen = new Set<string>();
+  return list(value, "guide", 5, (entry) => {
+    const o = object(entry, "guide item", [
+      "id",
+      "card",
+      "meeting",
+      "say",
+      "how",
+      "minutes",
+      "remindAt",
+    ]);
+    const out: GuideItem = { id: reqString(o, "id", 300), say: reqString(o, "say", 300) };
+    if (seen.has(out.id)) throw bad("guide ids must be unique");
+    seen.add(out.id);
+    if ("card" in o && "meeting" in o)
+      throw bad("a guide item opens a card or a meeting, not both");
+    if ("card" in o) out.card = reqString(o, "card", 300);
+    if ("meeting" in o) out.meeting = link(o, "meeting");
+    if ("how" in o) out.how = reqString(o, "how", 1000);
+    if ("minutes" in o) {
+      const { minutes } = o;
+      if (!Number.isInteger(minutes) || (minutes as number) < 1 || (minutes as number) > 480)
+        throw bad("minutes must be a whole number from 1 to 480");
+      out.minutes = minutes as number;
+    }
+    if ("remindAt" in o) out.remindAt = timestamp(o, "remindAt");
+    return out;
+  });
 }
 
 function validate(body: unknown): Partial<Briefing> {
@@ -106,6 +165,7 @@ function validate(body: unknown): Partial<Briefing> {
     "calendarUnavailable",
     "unavailable",
     "signals",
+    "guide",
     "meetings",
     "outcomes",
     "replies",
@@ -132,6 +192,7 @@ function validate(body: unknown): Partial<Briefing> {
       throw bad("calendarUnavailable must be boolean");
     patch.calendarUnavailable = o.calendarUnavailable;
   }
+  if ("guide" in o) patch.guide = guide(o.guide);
   if ("meetings" in o) patch.meetings = list(o.meetings, "meetings", 100, meeting);
   if ("outcomes" in o) {
     patch.outcomes = list(o.outcomes, "outcomes", 50, (value) => {
@@ -190,8 +251,9 @@ export function createBriefing(opts: {
     const brief = opts.tx(() => {
       const next = { ...getBriefing(), ...patch };
       if (refresh) next.at = isoNow(opts.now());
-      // Saving a meeting must not make an old card assessment current again.
+      // Saving a meeting must not make an old card assessment or an old guide current again.
       if (patch.signals) next.signalsAt = next.at;
+      if (patch.guide) next.guideAt = next.at;
       const encoded = JSON.stringify(next);
       if (Buffer.byteLength(encoded) > 1024 * 1024) throw bad("briefing exceeds 1 MiB");
       write.run(encoded);

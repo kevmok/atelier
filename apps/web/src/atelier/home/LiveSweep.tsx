@@ -2,6 +2,7 @@ import { createContext, useContext, type ReactNode } from "react";
 import { useStore } from "zustand";
 import { useLiveQueueStore } from "../queue/liveQueue";
 import { TurnReader } from "../turns/TurnReader";
+import { Reminders } from "./Reminders";
 import { useLastSweepCheck } from "./useLastSweepCheck";
 import { useSweep } from "./useSweep";
 
@@ -19,6 +20,7 @@ export function LiveSweep({ children }: { children: ReactNode }) {
   return (
     <Snapshot value={snapshot}>
       <TurnReader />
+      <Reminders brief={snapshot.sweep.brief} />
       {children}
     </Snapshot>
   );

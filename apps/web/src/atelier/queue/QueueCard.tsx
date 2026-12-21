@@ -26,7 +26,13 @@ import { useNowMinute } from "../../hooks/useNowMinute";
 import { observeResize } from "../../lib/observeResize";
 import { cn } from "~/lib/utils";
 import { PlanTools } from "../home/DayPlan";
-import { queueCrumbKind, queuePanel, queuePrimary, spaceForCard } from "../home/cardMeta.logic";
+import {
+  hasDraft,
+  queueCrumbKind,
+  queuePanel,
+  queuePrimary,
+  spaceForCard,
+} from "../home/cardMeta.logic";
 import {
   CARD_ANCHOR_CLASS,
   CardGlyph,
@@ -89,11 +95,13 @@ export function QueueKindIcon({ kind, className }: { kind: QueueCardKind; classN
 }
 
 /** The kind in words, the first part of the crumb's state. */
-function KindLabel({ kind }: { kind: QueueCardKind }) {
+function KindLabel({ card }: { card: QueueCard }) {
   const gt = useGT();
-  switch (queueCrumbKind(kind)) {
+  switch (queueCrumbKind(card.kind)) {
     case "draft":
-      return gt({ context: "decision card kind" })`Draft reply`;
+      return hasDraft(card)
+        ? gt({ context: "decision card kind" })`Draft ready`
+        : gt({ context: "decision card kind" })`Draft reply`;
     case "decision":
       return gt({ context: "decision card kind" })`Decision`;
     case "action":
@@ -254,6 +262,7 @@ function DraftField({
         ref={measure}
         value={value}
         aria-label={label}
+        data-card-draft=""
         onFocus={() => setOpen(true)}
         onChange={(event) => onChange(event.currentTarget.value)}
         className={cn(
@@ -333,7 +342,11 @@ function DraftSection({
       >
         <DraftField
           value={text}
-          label={gt`Draft reply for ${{ title: card.title }}`}
+          label={
+            card.kind === "unsent_draft"
+              ? gt`Draft reply for ${{ title: card.title }}`
+              : gt`Draft for ${{ title: card.title }}`
+          }
           onChange={setText}
         />
       </InsetPanel>
@@ -591,8 +604,18 @@ export function QueueCardView({
   const primary = queuePrimary({ card, canSendToThread });
 
   const crumbParts: { key: string; node: ReactNode }[] = [
-    { key: "kind", node: <KindLabel kind={card.kind} /> },
+    { key: "kind", node: <KindLabel card={card} /> },
   ];
+  if (card.kind !== "unsent_draft" && hasDraft(card)) {
+    crumbParts.push({
+      key: "draft",
+      node: (
+        <span className="text-foreground">
+          <T>draft ready</T>
+        </span>
+      ),
+    });
+  }
   if (card.from_person) crumbParts.push({ key: "from", node: card.from_person });
   if (card.deadline) {
     crumbParts.push({ key: "deadline", node: <DeadlinePart deadline={card.deadline} /> });

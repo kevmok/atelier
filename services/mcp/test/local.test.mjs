@@ -145,12 +145,26 @@ test("Home can save waits and the MCP update tool can only write briefing sectio
       prep: "Check the bin count",
       cardIds: ["queue:1"],
       talkingPoints: ["Which seeds need labels?"],
+      url: "https://calendar.google.com/calendar/event?eid=example",
+      choice: { go: true, why: "You keep the seed list." },
+      background: [{ text: "Kit counted the bins.", url: "https://example.com/notes/bins" }],
     },
+  ];
+  const guide = [
+    {
+      id: "labels",
+      card: "queue:1",
+      say: "Send Kit the labels.",
+      how: "Use the draft.",
+      minutes: 5,
+    },
+    { id: "prep", meeting: meetings[0].url, say: "Get ready.", remindAt: "2030-01-08T13:30:00Z" },
   ];
   const outcomes = [{ title: "Label the bins", cards: ["queue:1"] }];
   const signals = [{ card: "queue:1", state: "waiting" }];
   const unavailable = ["Inbox"];
   const published = await call("update_home_brief", {
+    guide,
     signals,
     unavailable,
     meetings,
@@ -165,6 +179,8 @@ test("Home can save waits and the MCP update tool can only write briefing sectio
   assert.deepEqual(brief, {
     ...initial,
     at: published.at,
+    guide,
+    guideAt: published.at,
     signalsAt: published.at,
     signals,
     unavailable,
@@ -178,6 +194,10 @@ test("Home can save waits and the MCP update tool can only write briefing sectio
     { meetings: [], waiting: [] },
     { signals: [{ card: "queue:1", state: "done" }] },
     { signalsAt: published.at },
+    { guideAt: published.at },
+    { guide: [{ ...guide[0], meeting: meetings[0].url }] },
+    { guide: [{ ...guide[0], done: true }] },
+    { meetings: [{ ...meetings[0], choice: { go: true } }] },
     { outcomes: [], at: "2030-01-08T00:00:00Z" },
     { calendarUnavailable: true, unexpected: 1 },
     { meetings: [{ ...meetings[0], sampleNotes: "private" }] },

@@ -8,10 +8,12 @@ import {
   DialogTitle,
   DialogPanel,
 } from "~/components/ui/dialog";
+import { cn } from "~/lib/utils";
 import { request } from "../queue/api";
 import { centralDate } from "../queue/time.logic";
 import { MeetingPrep, type useMeetingVisibility } from "./MeetingPrep";
 import { isLive } from "./meetingPrep.logic";
+import type { Meeting } from "./sweep.logic";
 import { formatMeetingDate } from "../spaces/meetings/meetings.logic";
 import type { SpacesWorld } from "../spaces/world";
 import type { HomeCardItem } from "./HomeView";
@@ -254,6 +256,9 @@ function Review({
   );
 }
 
+/** In a narrow window the next call shows only once it is close. */
+const SOON_MS = 30 * 60_000;
+
 export function Briefing(
   props: Props & {
     mode: HomeDialog;
@@ -264,9 +269,15 @@ export function Briefing(
     saveFocus: (pins: readonly string[]) => void;
     incomplete: boolean;
     promptKind: string | undefined;
+    /** A suggestion with its own filled button is showing, so these stay outlined. */
+    suggesting: boolean;
+    /** The next call, unless the suggestion already covers it. */
+    upNext: Meeting | undefined;
+    /** The call to open meeting prep on; null opens the next one. */
+    prepFor: string | null;
   },
 ) {
-  const { mode, setMode, promptKind } = props;
+  const { mode, setMode, promptKind, upNext, now } = props;
   const [busy, setBusy] = useState(false);
   const jump = (item: HomeCardItem) => {
     setMode(null);
@@ -274,23 +285,28 @@ export function Briefing(
   };
   return (
     <div className="flex flex-wrap gap-2">
-      {promptKind === "meeting" ? null : props.day.meetings[0] ? (
+      {upNext ? (
         <button
           type="button"
           onClick={() => setMode("prep")}
-          className="hidden w-full min-w-0 border-s-2 border-foreground/30 ps-3 text-start text-sm hover:underline @5xl:block"
+          className={cn(
+            "w-full min-w-0 border-s-2 border-foreground/30 ps-3 text-start text-sm hover:underline @5xl:block",
+            Date.parse(upNext.start) - now > SOON_MS && "hidden",
+          )}
         >
           <span className="block text-xs text-muted-foreground tabular-nums">
-            {isLive(props.day.meetings[0], props.now) ? <T>In progress</T> : <T>Up next</T>} ·{" "}
-            {formatMeetingDate(props.day.meetings[0].start, props.now)}
+            {isLive(upNext, now) ? <T>In progress</T> : <T>Up next</T>} ·{" "}
+            {formatMeetingDate(upNext.start, now)}
           </span>
-          <span className="block font-medium wrap-anywhere">{props.day.meetings[0].title}</span>
+          <span className="block font-medium wrap-anywhere">{upNext.title}</span>
         </button>
       ) : null}
       {isEvening(props.now) ? (
         <Button
           size="sm"
-          variant={props.incomplete || props.day.next.length ? "outline" : "default"}
+          variant={
+            props.suggesting || props.incomplete || props.day.next.length ? "outline" : "default"
+          }
           onClick={() => setMode("review")}
         >
           <T>Daily review</T>
@@ -345,6 +361,7 @@ export function Briefing(
               {mode === "prep" ? (
                 <MeetingPrep
                   {...props}
+                  key={props.prepFor}
                   jump={jump}
                   busy={busy}
                   setBusy={setBusy}

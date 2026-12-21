@@ -172,7 +172,7 @@ function Tools({ card, plan, save, day, publish, fixtures }: Controls & { card: 
             </label>
             {slack ? (
               <p className="text-xs text-muted-foreground">
-                <T>Use their Slack name. Each sweep checks this thread for new replies.</T>
+                <T>Use their Slack name. This thread is checked for new replies.</T>
               </p>
             ) : null}
             <Button type="submit" disabled={!person.trim()}>
