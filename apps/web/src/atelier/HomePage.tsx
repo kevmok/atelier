@@ -48,6 +48,8 @@ import {
   type SpacesWorld,
 } from "./spaces/world";
 import { useNeedsYouEntries } from "./state";
+import { LiveAgentStrip } from "./turns/AgentStrip";
+import { withoutCoveredAsks } from "./turns/coveredCards.logic";
 
 const NO_DELEGATED_THREADS: ReadonlySet<string> = new Set();
 
@@ -97,9 +99,13 @@ function LiveHome({ target }: { target?: string | undefined }) {
   const liveKeys = selectLiveCardKeys(entries);
   const queueStore = useLiveQueueStore();
   const connection = useStore(queueStore, (state) => state.connection);
-  const queueCards = visibleCards(
-    useStore(queueStore, (state) => state.cards),
-    useStore(queueStore, (state) => state.hidden),
+  const queueCards = withoutCoveredAsks(
+    visibleCards(
+      useStore(queueStore, (state) => state.cards),
+      useStore(queueStore, (state) => state.hidden),
+    ),
+    world.threads,
+    new Set(entries.map((entry) => entry.thread.id)),
   );
   const { env, sendToThread } = useLiveQueueEnv();
   const queueActions = useQueueCardActions(queueStore, queueApi, sendToThread);
@@ -146,6 +152,7 @@ function LiveHome({ target }: { target?: string | undefined }) {
           activeSpaces={activeSpaceRows(world.spaces, world.threads, world.now)}
           onOpenSpace={world.openSpace}
           onOpenAllSpaces={world.openSpaces}
+          agents={<LiveAgentStrip />}
           askBox={<LiveDeskAskBox world={world} />}
         />
       </CardSpacesProvider>

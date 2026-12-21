@@ -144,7 +144,8 @@ export function StatusIcon({ status, className }: { status: AttentionStatus; cla
     case "approval":
       return <ShieldQuestionIcon aria-hidden className={cn(className, "text-warning")} />;
     case "input":
-      return <MessageCircleQuestionIcon aria-hidden className={cn(className, "text-info")} />;
+    case "asked":
+      return <MessageCircleQuestionIcon aria-hidden className={cn(className, "text-attention")} />;
     case "request":
       return <UserRoundIcon aria-hidden className={cn(className, "text-info")} />;
     case "failed":
@@ -828,6 +829,24 @@ export function NeedsYouCard({
             ) : null}
           </fieldset>
         ))}
+      </InsetPanel>
+    );
+  } else if (entry.ask !== undefined) {
+    const more = entry.ask.count - 1;
+    panel = (
+      <InsetPanel>
+        <p className="text-pretty wrap-anywhere">{entry.ask.text}</p>
+        {more > 0 ? (
+          <p className="text-sm text-muted-foreground">
+            {gt`${plural(
+              { count: more },
+              {
+                one: "1 more question in the chat.",
+                other: part`${{ count: more }} more questions in the chat.`,
+              },
+            )}`}
+          </p>
+        ) : null}
       </InsetPanel>
     );
   } else if (entry.status === "failed" || entry.status === "limited") {

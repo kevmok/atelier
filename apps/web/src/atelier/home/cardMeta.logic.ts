@@ -39,6 +39,7 @@ export function threadCrumbState(status: AttentionStatus): ThreadCrumbState {
     case "approval":
       return "needs-ok";
     case "input":
+    case "asked":
       return "asked";
     case "request":
       return "guest";

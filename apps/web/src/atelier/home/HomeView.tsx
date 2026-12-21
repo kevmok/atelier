@@ -601,6 +601,7 @@ export function HomeView({
   onOpenSpace,
   onOpenAllSpaces,
   askBox,
+  agents,
 }: {
   world?: SpacesWorld;
   sweep?: ReturnType<typeof useSweep>;
@@ -617,6 +618,8 @@ export function HomeView({
   onOpenSpace: (spaceId: string) => void;
   onOpenAllSpaces: () => void;
   askBox: ReactNode;
+  /** Agents at work or just finished, above the cards. */
+  agents?: ReactNode;
 }) {
   const gt = useGT();
   const scrollRef = useRef<HTMLDivElement>(null);
@@ -913,6 +916,7 @@ export function HomeView({
                 ) : null}
               </div>
             ) : null}
+            {agents}
             {items.length > 0 ? (
               <>
                 {world ? (

@@ -54,6 +54,8 @@ The app list tells the agent which connected tools it may use. Adding a name doe
 
 Each prompt runs once. Setup creates no schedules. Leave `sweepIntervalMinutes` at `0` for manual use. A nonzero value only tells Home when to flag a late refresh from a schedule you already have.
 
+The sidebar and Home give every thread in play one of three marks: **Your turn** (an approval, a question or a failure), **Working** or **Finished**. When an agent ends its turn with a typed question, Atelier reads the last message as it arrives and shows the question. The reading is done by fixed rules in your browser, so it can miss an unusual phrasing; that thread shows as Finished.
+
 The count on **Home** stays visible while you scroll through threads. Select **Home** to see what needs you. In **All cards**, expand an outcome to see the related steps. During the last hour of your workday, Home shows what remains and what’s due tomorrow. If a source check failed, Home shows the gap.
 
 ## Update an existing installation

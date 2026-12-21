@@ -1,17 +1,25 @@
 import { threadKey } from "@t3tools/client-runtime/state/entities";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/models";
-import { effectiveSnoozed } from "@t3tools/client-runtime/state/thread-settled";
 import {
   resolveThreadListRowStatus,
   type ThreadListStatus,
 } from "@t3tools/client-runtime/state/thread-status";
-import { isShownUnderParent } from "@t3tools/client-runtime/state/threads";
 import type { ScopedThreadRef } from "@t3tools/contracts";
 import * as DateTime from "effect/DateTime";
 
+import type { ClosingAsk } from "./turns/closingAsk.logic";
+import {
+  isInPlay,
+  openAsk,
+  threadRef,
+  type ThreadScope,
+  type TurnRecords,
+} from "./turns/turns.logic";
+
 /** The statuses ThreadNotificationCoordinator announces as needing the user. */
 const ATTENTION_STATUSES = ["approval", "input", "request", "failed", "limited"] as const;
-export type AttentionStatus = (typeof ATTENTION_STATUSES)[number];
+/** "asked" is Atelier's own: the turn ended on a typed question, which T3 shows as finished. */
+export type AttentionStatus = (typeof ATTENTION_STATUSES)[number] | "asked";
 
 /** Live cards each hold their thread's detail stream open, so only this many mount. */
 const LIVE_CARD_LIMIT = 8;
@@ -19,9 +27,10 @@ const LIVE_CARD_LIMIT = 8;
 const STATUS_RANK: Record<AttentionStatus, number> = {
   approval: 0,
   input: 1,
-  request: 2,
-  failed: 3,
-  limited: 4,
+  asked: 2,
+  request: 3,
+  failed: 4,
+  limited: 5,
 };
 
 export interface NeedsYouEntry {
@@ -35,9 +44,13 @@ export interface NeedsYouEntry {
   readonly signature: string;
   /** It has a request a card can answer in place, so it is worth a detail subscription. */
   readonly answerable: boolean;
+  /** The question a finished turn closed with, for status "asked". */
+  readonly ask?: ClosingAsk;
 }
 
-function isAttentionStatus(status: ThreadListStatus): status is AttentionStatus {
+function isAttentionStatus(
+  status: ThreadListStatus,
+): status is (typeof ATTENTION_STATUSES)[number] {
   return (ATTENTION_STATUSES as ReadonlyArray<string>).includes(status);
 }
 
@@ -71,17 +84,30 @@ function attentionSignature(thread: EnvironmentThreadShell, status: AttentionSta
  */
 export function selectNeedsYou(
   threads: ReadonlyArray<EnvironmentThreadShell>,
-  options: { readonly now: string; readonly delegatedUnderParent: ReadonlySet<string> },
+  options: ThreadScope & { readonly turns?: TurnRecords },
 ): ReadonlyArray<NeedsYouEntry> {
   const entries: NeedsYouEntry[] = [];
+  const nowMs = Date.parse(options.now);
   for (const thread of threads) {
-    if (thread.archivedAt !== null || thread.deletedAt !== null) continue;
-    const ref = { environmentId: thread.environmentId, threadId: thread.id };
-    if (isShownUnderParent(ref, thread.lineage, options.delegatedUnderParent)) continue;
-    if (thread.settledOverride === "settled") continue;
-    if (effectiveSnoozed(thread, { now: options.now })) continue;
+    if (!isInPlay(thread, options)) continue;
+    const ref = threadRef(thread);
     const status = resolveThreadListRowStatus(thread);
-    if (!isAttentionStatus(status)) continue;
+    if (!isAttentionStatus(status)) {
+      const key = threadKey(ref);
+      const open = openAsk(thread, options.turns?.[key], nowMs);
+      if (open === null) continue;
+      entries.push({
+        key,
+        ref,
+        thread,
+        status: "asked",
+        since: open.at,
+        signature: `${open.runId}:asked`,
+        answerable: false,
+        ask: open.ask,
+      });
+      continue;
+    }
     entries.push({
       key: threadKey(ref),
       ref,

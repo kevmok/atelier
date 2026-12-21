@@ -8,6 +8,8 @@ import { useNowMinute } from "../hooks/useNowMinute";
 import { useDelegatedUnderParent, useQuietThreadShells } from "../state/entities";
 import { environmentThreadDetails, environmentThreadShells } from "../state/threads";
 import { selectNeedsYou } from "./needsYou.logic";
+import { useTurnRecords } from "./turns/store";
+import { selectTurnRows } from "./turns/turns.logic";
 
 export interface ChildThreadQuestion {
   readonly thread: ScopedThreadRef;
@@ -57,5 +59,15 @@ export function useNeedsYouEntries() {
   const threads = useQuietThreadShells();
   const delegatedUnderParent = useDelegatedUnderParent();
   const nowMinute = useNowMinute();
-  return selectNeedsYou(threads, { now: `${nowMinute}:00.000Z`, delegatedUnderParent });
+  const turns = useTurnRecords((state) => state.records);
+  return selectNeedsYou(threads, { now: `${nowMinute}:00.000Z`, delegatedUnderParent, turns });
+}
+
+/** Agents at work and agents with something new to look at. */
+export function useTurnRows() {
+  const threads = useQuietThreadShells();
+  const delegatedUnderParent = useDelegatedUnderParent();
+  const nowMinute = useNowMinute();
+  const turns = useTurnRecords((state) => state.records);
+  return selectTurnRows(threads, turns, { now: `${nowMinute}:00.000Z`, delegatedUnderParent });
 }
