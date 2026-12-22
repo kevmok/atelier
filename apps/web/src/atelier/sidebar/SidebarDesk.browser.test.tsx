@@ -5,11 +5,9 @@ import { page, userEvent } from "vite-plus/test/browser";
 
 import { render } from "../../../test/render";
 import { SidebarProvider } from "../../components/ui/sidebar";
-import { useDesk, type DeskState } from "../desk/desk";
-import { SidebarDeskButton } from "./SidebarDesk";
+import type { DeskState } from "../desk/desk";
+import { DeskButton } from "./SidebarDesk";
 import { SidebarNav } from "./SidebarNav";
-
-vi.mock("../desk/desk", { spy: true });
 
 const DESK_REF: ScopedThreadRef = {
   environmentId: EnvironmentId.make("local"),
@@ -21,16 +19,15 @@ function desk(state: Partial<DeskState>): DeskState {
 }
 
 async function renderDesk(state: DeskState) {
-  vi.mocked(useDesk).mockReturnValue(state);
   return render(
     <SidebarProvider>
-      <SidebarDeskButton />
+      <DeskButton desk={state} />
     </SidebarProvider>,
     { router: "/home" },
   );
 }
 
-describe("SidebarDeskButton", () => {
+describe("DeskButton", () => {
   it("opens the Desk thread when it is ready", async () => {
     const start = vi.fn(async () => null);
     await using screen = await renderDesk(desk({ status: "ready", ref: DESK_REF, start }));

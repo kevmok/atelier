@@ -10,7 +10,7 @@ import { toastManager } from "../../components/ui/toast";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../../components/ui/tooltip";
 import { cn } from "../../lib/utils";
 import { buildThreadRouteParams } from "../../threadRoutes";
-import { useDesk } from "../desk/desk";
+import { useDesk, type DeskState } from "../desk/desk";
 
 /** Raised on the frame: the Desk button and T3's icon buttons beside it read as one row. */
 const FRAME_CONTROL_SURFACE = "border border-sidebar-border bg-frame-control shadow-xs/5";
@@ -43,8 +43,12 @@ export function SidebarDeskButton() {
 }
 
 function LiveSidebarDeskButton() {
+  return <DeskButton desk={useDesk()} />;
+}
+
+/** The button for a given state of Desk. */
+export function DeskButton({ desk }: { desk: DeskState }) {
   const gt = useGT();
-  const desk = useDesk();
   const navigate = useNavigate();
   const { isMobile, setOpenMobile } = useSidebarMobile();
   const [starting, setStarting] = useState(false);
