@@ -134,7 +134,7 @@ function LiveHome({ target }: { target?: string | undefined }) {
     new Set(entries.map((entry) => entry.thread.id)),
   );
   const { env, sendToThread } = useLiveQueueEnv();
-  const queueActions = useQueueCardActions(queueStore, queueApi, sendToThread);
+  const queueActions = useQueueCardActions(queueStore, queueApi, sendToThread, env.slack);
   const { lastChecked, sweep } = useLiveSweep();
   useTimeOnPage("home.close", true);
   return (

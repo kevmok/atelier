@@ -4,6 +4,7 @@ import { T, useGT } from "gt-react";
 import { CloudOffIcon } from "lucide-react";
 
 import { toastManager } from "../../components/ui/toast";
+import { randomUUID } from "../../lib/utils";
 import type { CardActionResult } from "../NeedsYouCard";
 import { firstTip, useHandoffTip } from "../home/tips";
 import { formatMeetingDate } from "../spaces/meetings/meetings.logic";
@@ -13,10 +14,19 @@ import { track } from "../usage";
 import { draftCopyLogEntry } from "./card.logic";
 import { editDraft, withDraftText } from "./draftEdits";
 import type { QueueCard } from "./model";
-import { QueueCardView, type QueueCardActions, type QueueCardEnv } from "./QueueCard";
+import {
+  QueueCardView,
+  type QueueCardActions,
+  type QueueCardEnv,
+  type SlackTarget,
+} from "./QueueCard";
+import type { SlackApp } from "./slack";
 import { applyCard, setHidden, type QueueConnection, type QueueStore } from "./store";
 
 const isQueueRequestError = Schema.is(QueueRequestError);
+
+/** Time to change your mind after Send. */
+export const SEND_DELAY_MS = 6_000;
 
 export type SendToThread = (threadId: string, text: string) => Promise<CardActionResult>;
 
@@ -25,6 +35,7 @@ export function useQueueCardActions(
   store: QueueStore,
   transport: QueueTransport,
   sendToThread: SendToThread,
+  slack: SlackApp | null = null,
 ): QueueCardActions {
   const gt = useGT();
   const handoffTip = useHandoffTip();
@@ -156,7 +167,76 @@ export function useQueueCardActions(
     void transport.logReply(card.id, entry).catch(() => undefined);
   };
 
+  // The card is off the list while it waits and sends. Only a confirmed message closes it: a window
+  // that closes before then has sent nothing, and the card is still open.
+  const sendDraft = (card: QueueCard, text: string, to: SlackTarget) => {
+    if (slack === null) return;
+    const key = randomUUID();
+    seen("draft.send", card, to.spot);
+    setHidden(store, card.id, true);
+    const timer = window.setTimeout(() => {
+      toastManager.close(toastId);
+      void post();
+    }, SEND_DELAY_MS);
+    const toastId = toastManager.add({
+      type: "info",
+      title: to.name ? gt`Sending to ${{ name: to.name }}` : gt`Sending in Slack`,
+      description: text,
+      timeout: 0,
+      actionProps: {
+        children: gt`Undo`,
+        onClick: () => {
+          window.clearTimeout(timer);
+          toastManager.close(toastId);
+          seen("draft.unsend", card);
+          setHidden(store, card.id, false);
+        },
+      },
+    });
+    const post = async () => {
+      const sent = await slack.send({ url: to.url, text, spot: to.spot, key });
+      if (!sent.ok) {
+        seen("draft.failed", card);
+        setHidden(store, card.id, false);
+        toastManager.add({
+          type: "error",
+          title: sent.unsure ? gt`Check Slack before you send it again` : gt`Not sent`,
+          description: sent.error ?? gt`The Slack helper did not answer.`,
+          timeout: 0,
+        });
+        return;
+      }
+      const { permalink } = sent;
+      const { action } = draftCopyLogEntry(card, text);
+      log(card, {
+        action,
+        text,
+        meta: { via: "slack", spot: to.spot, ...(permalink ? { permalink } : {}) },
+      });
+      toastManager.add({
+        type: "success",
+        title: to.name ? gt`Sent to ${{ name: to.name }}` : gt`Sent in Slack`,
+        description: card.title,
+        timeout: 8000,
+        ...(permalink
+          ? { actionProps: { children: gt`Open`, onClick: () => void slack.open(permalink) } }
+          : {}),
+      });
+      try {
+        applyCard(store, await transport.resolve(card.id));
+      } catch (cause) {
+        toastManager.add({
+          type: "error",
+          title: gt`It was sent, but the card is still open`,
+          description: describe(cause),
+        });
+      }
+      setHidden(store, card.id, false);
+    };
+  };
+
   return {
+    sendDraft,
     done: (card) => {
       seen("card.done", card);
       void remove(card, gt`Marked done`, () => transport.resolve(card.id));

@@ -17,6 +17,7 @@ import { useThreadMessageSender } from "../LiveNeedsYouCard";
 import { track } from "../usage";
 import type { QueueCardEnv } from "./QueueCard";
 import type { SendToThread } from "./QueueCardList";
+import { slackApp } from "./slackApp";
 
 /** Links, threads and sends for queue cards in the running app. */
 export function useLiveQueueEnv(): { env: QueueCardEnv; sendToThread: SendToThread } {
@@ -56,6 +57,7 @@ export function useLiveQueueEnv(): { env: QueueCardEnv; sendToThread: SendToThre
 
   return {
     env: {
+      slack: slackApp,
       lookupThread: (threadId) => {
         const thread = byId.get(threadId);
         return thread ? { title: thread.title } : null;
@@ -64,11 +66,14 @@ export function useLiveQueueEnv(): { env: QueueCardEnv; sendToThread: SendToThre
       openLink: (link) => {
         track("link.open", { detail: link.type });
         switch (link.open.via) {
-          case "external":
-            openInBrowser(link.open.url).catch((cause: unknown) =>
-              fail(gt`Unable to open the link`, cause),
-            );
+          case "external": {
+            const { url } = link.open;
+            const inApp = link.type === "slack" ? slackApp?.open(url) : undefined;
+            void Promise.resolve(inApp ?? false)
+              .then((opened) => (opened ? undefined : openInBrowser(url)))
+              .catch((cause: unknown) => fail(gt`Unable to open the link`, cause));
             return;
+          }
           case "thread":
             openThread(link.open.threadId);
             return;

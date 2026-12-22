@@ -257,6 +257,7 @@ export function fixtureQueueEnv(
 ): { env: QueueCardEnv; sendToThread: SendToThread } {
   return {
     env: {
+      slack: null,
       lookupThread: (threadId) => {
         const title = threadTitles.get(threadId);
         return title === undefined ? null : { title };

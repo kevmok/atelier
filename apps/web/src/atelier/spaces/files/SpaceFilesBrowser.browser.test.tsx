@@ -108,7 +108,7 @@ it("filters by type chip and by search, and clears both", async () => {
   await expect
     .element(chips.getByRole("tab", { name: chip("Images", 1) }))
     .toHaveAttribute("aria-selected", "true");
-  await expect.element(fileRow(/it-usage\.png/)).toBeVisible();
+  await expect.element(fileRow(/web-usage\.png/)).toBeVisible();
   expect(fileRow(/^Recap\.md/).elements()).toHaveLength(0);
 
   await userEvent.click(chips.getByRole("tab", { name: /^All/ }));

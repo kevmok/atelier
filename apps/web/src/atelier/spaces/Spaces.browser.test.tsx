@@ -175,7 +175,7 @@ it("shows the overview: title, catch-up, what waits on you, chats and open PRs",
   await expect.element(catchUp.getByText("Catch-up from Atlas")).toBeVisible();
   await expect.element(catchUp.getByText("40m ago")).toBeVisible();
   await expect.element(catchUp.getByText("Needs you")).toBeVisible();
-  await expect.element(screen.getByText(/The weekly report is 60% through/)).toBeVisible();
+  await expect.element(screen.getByText(/The weekly report needs a decision/)).toBeVisible();
   await userEvent.click(screen.getByRole("button", { name: "Open lead chat" }));
   expect(calls).toEqual([{ type: "open-thread", threadId: T.atlasLead }]);
 

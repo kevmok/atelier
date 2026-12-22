@@ -5,6 +5,7 @@ import {
   CalendarIcon,
   CalendarCheckIcon,
   CheckIcon,
+  ChevronDownIcon,
   CircleSlashIcon,
   CopyIcon,
   ExternalLinkIcon,
@@ -15,11 +16,13 @@ import {
   MessageCircleQuestionIcon,
   MessageSquareReplyIcon,
   MessagesSquareIcon,
+  SendHorizontalIcon,
 } from "lucide-react";
 import { useState, type FormEvent, type ReactNode } from "react";
 
 import { Button } from "../../components/ui/button";
 import { Input } from "../../components/ui/input";
+import { Menu, MenuItem, MenuPopup, MenuTrigger } from "../../components/ui/menu";
 import { Popover, PopoverPopup, PopoverTrigger } from "../../components/ui/popover";
 import { Textarea } from "../../components/ui/textarea";
 import { useCopyToClipboard } from "../../hooks/useCopyToClipboard";
@@ -61,6 +64,15 @@ import { agentVerb, type AgentVerb } from "./card.logic";
 import { draftText, useDraftEdits } from "./draftEdits";
 import { firstSlackLink, normalizeThreadId, sourceChipLinks, type SourceLink } from "./links.logic";
 import { DISMISS_REASONS, type DismissReason, type QueueCard, type QueueCardKind } from "./model";
+import {
+  defaultSpot,
+  isSlackMessage,
+  namesMessage,
+  useSlackPlace,
+  type SlackApp,
+  type SlackPlace,
+  type SlackSpot,
+} from "./slack";
 import { centralDate, describeDeadline, type DeadlineInfo } from "./time.logic";
 
 export interface QueueThreadInfo {
@@ -69,9 +81,18 @@ export interface QueueThreadInfo {
 
 /** Where a card's links and threads go, so fixtures and tests can stand in for the app. */
 export interface QueueCardEnv {
+  /** Opens Slack links in the app and sends drafts; null when this computer has no helper. */
+  readonly slack: SlackApp | null;
   readonly lookupThread: (threadId: string) => QueueThreadInfo | null;
   readonly openThread: (threadId: string) => void;
   readonly openLink: (link: SourceLink) => void;
+}
+
+/** Where a draft goes, as the user saw it on the button. */
+export interface SlackTarget {
+  readonly url: string;
+  readonly spot: SlackSpot;
+  readonly name: string | null;
 }
 
 /** What a card's buttons do. Removing actions are optimistic and offer Undo (QueueCardList). */
@@ -88,6 +109,8 @@ export interface QueueCardActions {
   /** Back to the agent's draft, with Undo. */
   readonly resetDraft: (card: QueueCard) => void;
   readonly draftCopied: (card: QueueCard, text: string) => void;
+  /** Posts the draft in Slack as the user after a few seconds to undo, then marks the card done. */
+  readonly sendDraft: (card: QueueCard, text: string, to: SlackTarget) => void;
   readonly instruct: (card: QueueCard, threadId: string, text: string) => Promise<CardActionResult>;
 }
 
@@ -311,6 +334,63 @@ function DraftField({
   );
 }
 
+/** Send, saying where it goes, with the other place in the same conversation under the arrow. */
+function SendButton({
+  place,
+  url,
+  disabled,
+  onSend,
+}: {
+  place: SlackPlace;
+  url: string;
+  disabled: boolean;
+  onSend: (spot: SlackSpot) => void;
+}) {
+  const gt = useGT();
+  const [picked, setPicked] = useState<SlackSpot | null>(null);
+  const spot = picked ?? defaultSpot(place, url);
+  const { name } = place;
+  const reply = name ? gt`Reply in ${{ name }}` : gt`Reply in the Slack thread`;
+  const message = name ? gt`Send to ${{ name }}` : gt`Send in Slack`;
+  return (
+    <div className="flex max-w-full min-w-0 items-center">
+      <PillButton
+        variant="primary"
+        disabled={disabled}
+        className={cn("min-w-0 shrink", namesMessage(url) && "rounded-e-none pe-2.5")}
+        icon={<SendHorizontalIcon aria-hidden />}
+        onClick={() => onSend(spot)}
+      >
+        <span className="truncate">{spot === "thread" ? reply : message}</span>
+      </PillButton>
+      {namesMessage(url) ? (
+        <Menu>
+          <MenuTrigger
+            disabled={disabled}
+            render={
+              <PillButton
+                variant="primary"
+                aria-label={gt`Where to send it`}
+                className="rounded-s-none border-s border-background/25 px-1.5"
+              />
+            }
+          >
+            <ChevronDownIcon aria-hidden />
+          </MenuTrigger>
+          <MenuPopup align="start">
+            <MenuItem onClick={() => setPicked("thread")}>
+              <T>Reply in the thread</T>
+            </MenuItem>
+            <MenuItem onClick={() => setPicked("message")}>
+              <T>Send as a new message</T>
+            </MenuItem>
+          </MenuPopup>
+        </Menu>
+      ) : null}
+    </div>
+  );
+}
+
 /**
  * A draft reply: the editable text in the inset panel, then the row with Copy draft filled and
  * Open in Slack beside it. Copying the same text twice is one decision, so it logs once.
@@ -318,6 +398,7 @@ function DraftField({
 function DraftSection({
   card,
   slackLink,
+  slack,
   actions,
   onOpenSlack,
   sources,
@@ -325,6 +406,7 @@ function DraftSection({
 }: {
   card: QueueCard;
   slackLink: SourceLink | null;
+  slack: SlackApp | null;
   actions: QueueCardActions;
   onOpenSlack: (link: SourceLink) => void;
   /** Source links, at the row's end, where every card shows them. */
@@ -338,6 +420,8 @@ function DraftSection({
   const edited = text !== (card.draft ?? "");
   const saved = card.user_draft === null ? card.draft : card.user_draft_base;
   const base = edit === undefined ? saved : edit.base;
+  const url = slackLink?.open.via === "external" ? slackLink.open.url : null;
+  const place = useSlackPlace(isSlackMessage(card) ? slack : null, url);
   // An agent rewrote the draft after the user changed it. Theirs stays until they choose.
   const newer = edited && base !== card.draft;
   const [copyFailed, setCopyFailed] = useState(false);
@@ -413,8 +497,16 @@ function DraftSection({
         </CardError>
       ) : null}
       <div className="flex flex-wrap items-center gap-2">
+        {place !== null && url !== null ? (
+          <SendButton
+            place={place}
+            url={url}
+            disabled={text.trim().length === 0}
+            onSend={(spot) => actions.sendDraft(card, text, { url, spot, name: place.name })}
+          />
+        ) : null}
         <PillButton
-          variant="primary"
+          variant={place === null ? "primary" : "default"}
           disabled={profile.demo || text.trim().length === 0}
           icon={isCopied ? <CheckIcon aria-hidden /> : <CopyIcon aria-hidden />}
           onClick={() => copyToClipboard(text, text)}
@@ -891,6 +983,7 @@ export function QueueCardView({
             <DraftSection
               card={card}
               slackLink={slackLink}
+              slack={env.slack}
               actions={actions}
               onOpenSlack={env.openLink}
               sources={sources}

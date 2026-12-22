@@ -304,7 +304,7 @@ it("shows the ask with its Space, crumb and labelled panel", async () => {
 
   await expect.element(screen.getByText("needs your ok")).toBeVisible();
   await expect.element(screen.getByText("Run command")).toBeVisible();
-  await expect.element(screen.getByText(/password-protected site/)).toBeVisible();
+  await expect.element(screen.getByText(/local preview of the weekly report/)).toBeVisible();
   await expect.element(screen.getByRole("button", { name: "Open chat" })).toBeVisible();
 });
 

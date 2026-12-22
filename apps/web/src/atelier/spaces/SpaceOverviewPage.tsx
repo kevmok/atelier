@@ -117,7 +117,7 @@ function LiveSpaceDecisions({ space, members }: { space: Space; members: SpaceMe
     space.id,
   );
   const { env, sendToThread } = useLiveQueueEnv();
-  const queueActions = useQueueCardActions(queueStore, queueApi, sendToThread);
+  const queueActions = useQueueCardActions(queueStore, queueApi, sendToThread, env.slack);
   return (
     <DecisionsSection
       count={entries.length + cards.length}
