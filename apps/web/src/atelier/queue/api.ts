@@ -3,7 +3,15 @@ import * as Schema from "effect/Schema";
 
 import { ATELIER_API } from "../config";
 import { readCardList } from "./feed.logic";
-import { parseQueueCard, type DismissReason, type QueueCard, type ReplyLogEntry } from "./model";
+import {
+  parseCardChanges,
+  parseQueueCard,
+  type CardChange,
+  type CardChangeInput,
+  type DismissReason,
+  type QueueCard,
+  type ReplyLogEntry,
+} from "./model";
 
 /** The queue could not be reached, said no (`status`), or sent something unreadable. */
 export class QueueRequestError extends Schema.TaggedError<QueueRequestError>()(
@@ -29,6 +37,14 @@ export interface QueueTransport {
   readonly due: (id: string, deadline: string | null) => Promise<QueueCard>;
   /** Keeps the user's edit of a draft and what it started from; null goes back to the agent's. */
   readonly saveDraft: (id: string, text: string | null, base: string | null) => Promise<QueueCard>;
+  /** Applies the user's own changes, all or none. Each one can be undone. */
+  readonly change: (changes: ReadonlyArray<CardChangeInput>) => Promise<{
+    readonly cards: ReadonlyArray<QueueCard>;
+    readonly changes: ReadonlyArray<CardChange>;
+  }>;
+  readonly undoChange: (id: number) => Promise<QueueCard>;
+  /** What changed since then, newest first. */
+  readonly changes: (since: string) => Promise<ReadonlyArray<CardChange>>;
   /** Cards agents closed lately, newest first. */
   readonly closed: () => Promise<ReadonlyArray<QueueCard>>;
   readonly logReply: (id: string, entry: ReplyLogEntry) => Promise<void>;
@@ -126,6 +142,17 @@ export const queueApi: QueueTransport = {
   reopen: (id) => cardWrite(cardPath(id, "reopen"), {}),
   due: (id, deadline) => cardWrite(`/cards/${encodeURIComponent(id)}`, { deadline }, "PATCH"),
   saveDraft: (id, text, base) => cardWrite(cardPath(id, "draft"), { text, base }, "PUT"),
+  change: async (changes) => {
+    const body = await request("/card-changes", { method: "POST", body: { changes } });
+    const cards = (body as { cards?: unknown } | null)?.cards;
+    return {
+      cards: (Array.isArray(cards) ? cards : []).flatMap((raw) => parseQueueCard(raw) ?? []),
+      changes: parseCardChanges(body),
+    };
+  },
+  undoChange: (id) => cardWrite(`/card-changes/${id}/undo`, {}),
+  changes: async (since) =>
+    parseCardChanges(await request(`/card-changes?since=${encodeURIComponent(since)}`)),
   closed: async () =>
     (await fetchCards("status=resolved&limit=100")).cards.filter(
       (card) => card.resolution_note !== null,

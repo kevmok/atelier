@@ -1,7 +1,7 @@
 /* oxlint-disable t3code/no-untranslated-copy -- sample decision cards for tests and `#/home?fixtures=1`, not app copy */
 import type { QueueTransport } from "./api";
 import { useDraftEdits } from "./draftEdits";
-import type { QueueCard, ReplyLogEntry } from "./model";
+import type { CardChange, CardChangeKind, QueueCard, ReplyLogEntry } from "./model";
 import type { QueueCardEnv } from "./QueueCard";
 import type { SendToThread } from "./QueueCardList";
 import { addDays, centralDate } from "./time.logic";
@@ -39,6 +39,8 @@ function card(
     send_to: null,
     user_draft: null,
     user_draft_base: null,
+    held_at: null,
+    confirm: null,
     ...input,
   };
 }
@@ -49,6 +51,7 @@ export const QUEUE_FIXTURE_IDS = {
   agent: "qc-agent",
   meeting: "qc-meeting",
   overdue: "qc-overdue",
+  promise: "qc-promise",
   closedReply: "qc-closed-reply",
   closedDates: "qc-closed-dates",
 } as const;
@@ -140,6 +143,25 @@ export function fixtureQueueCards(nowMs: number): ReadonlyArray<QueueCard> {
   ];
 }
 
+/** What an agent heard as a promise in a meeting, waiting for a yes. */
+export function fixturePromise(nowMs: number): QueueCard {
+  return card(
+    nowMs,
+    {
+      id: QUEUE_FIXTURE_IDS.promise,
+      kind: "meeting_followup",
+      action_kind: "send",
+      title: "Send Priya the beta feedback template",
+      body: "In the roadmap sync, Priya asked for the template and you said “I can share ours”.",
+      source_links: ["https://calendar.example.invalid/event/42"],
+      from_person: "Priya",
+      confirm: "asked",
+      score: 0.3,
+    },
+    4,
+  );
+}
+
 /** Two cards an agent closed today, for "Closed for you". */
 export function fixtureClosedCards(nowMs: number): ReadonlyArray<QueueCard> {
   const closed = (hoursAgo: number) => ({
@@ -195,8 +217,18 @@ export type QueueFixtureCall =
       readonly note: string | null;
     }
   | { readonly type: "draft"; readonly id: string; readonly text: string | null }
+  | { readonly type: "change"; readonly id: string; readonly what: CardChangeKind }
+  | { readonly type: "undo"; readonly change: number }
   | { readonly type: "log"; readonly id: string; readonly entry: ReplyLogEntry }
   | { readonly type: "send"; readonly threadId: string; readonly text: string };
+
+const CHANGE_PATCHES: Partial<Record<CardChangeKind, Partial<QueueCard>>> = {
+  hold: { held_at: "2026-12-22T15:00:00.000Z" },
+  resume: { held_at: null },
+  agree: { confirm: "agreed" },
+  drop: { status: "dismissed" },
+  done: { status: "resolved" },
+};
 
 /** An in-memory queue: writes change its copy of the card and return it, like the server. */
 export function createMemoryTransport(
@@ -205,6 +237,7 @@ export function createMemoryTransport(
   closed: ReadonlyArray<QueueCard> = [],
 ): QueueTransport {
   const byId = new Map([...cards, ...closed].map((entry) => [entry.id, entry]));
+  const changed: { entry: CardChange; before: QueueCard }[] = [];
   const write = (id: string, patch: Partial<QueueCard>) => {
     const current = byId.get(id);
     if (!current) return Promise.reject(new Error(`No card ${id}`));
@@ -244,6 +277,36 @@ export function createMemoryTransport(
       onCall({ type: "draft", id, text });
       return write(id, { user_draft: text, user_draft_base: text === null ? null : base });
     },
+    change: async (changes) => {
+      const cards = [];
+      const entries = [];
+      for (const { card: id, what } of changes) {
+        onCall({ type: "change", id, what });
+        const before = byId.get(id);
+        if (!before) throw new Error(`No card ${id}`);
+        cards.push(await write(id, CHANGE_PATCHES[what] ?? {}));
+        const entry: CardChange = {
+          id: changed.length + 1,
+          cardId: id,
+          title: before.title,
+          what,
+          said: null,
+          deadline: null,
+          undone: false,
+        };
+        changed.push({ entry, before });
+        entries.push(entry);
+      }
+      return { cards, changes: entries };
+    },
+    undoChange: (id) => {
+      onCall({ type: "undo", change: id });
+      const made = changed[id - 1];
+      if (!made) return Promise.reject(new Error(`No change ${id}`));
+      made.entry = { ...made.entry, undone: true };
+      return write(made.before.id, made.before);
+    },
+    changes: () => Promise.resolve(changed.map(({ entry }) => entry).toReversed()),
     closed: () => Promise.resolve(closed.filter(({ id }) => byId.get(id)?.status === "resolved")),
     logReply: (id, entry) => {
       onCall({ type: "log", id, entry });

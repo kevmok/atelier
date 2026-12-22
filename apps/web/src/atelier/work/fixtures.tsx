@@ -139,6 +139,8 @@ function createMemoryWorkQueue(
         send_to: null,
         user_draft: null,
         user_draft_base: null,
+        held_at: null,
+        confirm: null,
       };
       byId.set(card.id, card);
       return card;

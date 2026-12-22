@@ -126,6 +126,17 @@ function buildRoutes(
       ({ params, body }) => [201, { entry: store.logReply(params[0], body) }],
     ],
 
+    ["POST", r("/card-changes"), ({ body }) => [200, store.applyChanges(body)]],
+    [
+      "GET",
+      r("/card-changes"),
+      ({ query }) => [
+        200,
+        store.listChanges({ since: query.get("since"), limit: intParam(query, "limit") }),
+      ],
+    ],
+    ["POST", r(`/card-changes/${ID}/undo`), ({ params }) => [200, store.undoChange(params[0])]],
+
     [
       "GET",
       r("/dismissals"),

@@ -26,8 +26,23 @@ interface GuideItem {
   remindAt?: string;
 }
 
+/** One piece of real work to make or decide today, with everything needed to start it. */
+interface BuildIdea {
+  id: string;
+  title: string;
+  why: string;
+  first?: string;
+  minutes?: number;
+  card?: string;
+  thread?: string;
+  url?: string;
+  brief?: string;
+}
+
 export interface Briefing {
   at: string;
+  buildAt?: string;
+  build?: BuildIdea[];
   guideAt?: string;
   guide?: GuideItem[];
   calendarUnavailable?: boolean;
@@ -162,8 +177,40 @@ function guide(value: unknown): GuideItem[] {
   });
 }
 
+function build(value: unknown): BuildIdea[] {
+  const seen = new Set<string>();
+  return list(value, "build", 3, (entry) => {
+    const o = object(entry, "build idea", [
+      "id",
+      "title",
+      "why",
+      "first",
+      "minutes",
+      "card",
+      "thread",
+      "url",
+      "brief",
+    ]);
+    const out: BuildIdea = {
+      id: reqString(o, "id", 300),
+      title: reqString(o, "title", 200),
+      why: reqString(o, "why", 500),
+    };
+    if (seen.has(out.id)) throw bad("build ids must be unique");
+    seen.add(out.id);
+    if ("first" in o) out.first = reqString(o, "first", 500);
+    if ("minutes" in o) out.minutes = duration(o.minutes);
+    if ("card" in o) out.card = reqString(o, "card", 300);
+    if ("thread" in o) out.thread = reqString(o, "thread", 300);
+    if ("url" in o) out.url = link(o);
+    if ("brief" in o) out.brief = reqString(o, "brief", 6000);
+    return out;
+  });
+}
+
 function validate(body: unknown): Partial<Briefing> {
   const o = object(body, "briefing", [
+    "build",
     "calendarUnavailable",
     "unavailable",
     "signals",
@@ -196,6 +243,7 @@ function validate(body: unknown): Partial<Briefing> {
     patch.calendarUnavailable = o.calendarUnavailable;
   }
   if ("guide" in o) patch.guide = guide(o.guide);
+  if ("build" in o) patch.build = build(o.build);
   if ("minutes" in o) {
     if (o.minutes == null) throw bad("minutes must be an object");
     const entries = Object.entries(asObject(o.minutes, "minutes"));
@@ -268,6 +316,7 @@ export function createBriefing(opts: {
       // Saving a meeting must not make an old card assessment or an old guide current again.
       if (patch.signals) next.signalsAt = next.at;
       if (patch.guide) next.guideAt = next.at;
+      if (patch.build) next.buildAt = next.at;
       const encoded = JSON.stringify(next);
       if (Buffer.byteLength(encoded) > 1024 * 1024) throw bad("briefing exceeds 1 MiB");
       write.run(encoded);

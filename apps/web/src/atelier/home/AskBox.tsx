@@ -102,7 +102,8 @@ export function DeskAskBox({
           <SpaceComposer
             lead={desk.shell}
             canSend={canSend(desk.shell)}
-            placeholder={gt`Ask Desk anything…`}
+            placeholder={gt`Ask Desk anything, or tell it what to change…`}
+            sentNote={<T>Sent to Desk.</T>}
             onSend={onSend}
           />
         </div>

@@ -175,6 +175,26 @@ index 00df0acc59..1b546f680f 100644
                      actionSweep !== null && "**:pointer-events-none",
                      // Projected rows (two boundary labels, two hints) extend the scroll range; a range that
                      // shrinks as the target changes clamps scrollTop and flips the target under a still pointer.
+diff --git a/apps/web/src/components/chat/ChatHeader.tsx b/apps/web/src/components/chat/ChatHeader.tsx
+index 80eb2b4a99..70c9500662 100644
+--- a/apps/web/src/components/chat/ChatHeader.tsx
++++ b/apps/web/src/components/chat/ChatHeader.tsx
+@@ -4,6 +4,7 @@ import {
+   type ScopedThreadRef,
+   type ThreadId,
+ } from "@t3tools/contracts";
++import { ThreadCardLink } from "~/atelier/home/ThreadCardLink";
+ import { contextMenuSourceOf } from "~/contextMenuSource";
+ import { scopeThreadRef } from "@t3tools/client-runtime/environment";
+ import {
+@@ -454,6 +455,7 @@ export const ChatHeader = memo(function ChatHeader({
+           ) : null}
+         </WorkspaceBreadcrumbItem>
+       </WorkspaceBreadcrumb>
++      {isServerThread ? <ThreadCardLink threadId={activeThreadId} /> : null}
+       {isServerThread ? <GuestShareIndicator threadRef={activeThreadRef} /> : null}
+     </div>
+   );
 diff --git a/apps/web/src/components/sidebar/SidebarThreadHeader.tsx b/apps/web/src/components/sidebar/SidebarThreadHeader.tsx
 index 675cef461b..8e45700e05 100644
 --- a/apps/web/src/components/sidebar/SidebarThreadHeader.tsx

@@ -34,7 +34,7 @@ node atelier.mjs status
 
 1. During setup, give Desk a name to call you and the folder name of your project. Use its full path if two projects share a name. Choose your hours, priorities, and what to ignore. Leave apps and workflows blank to start with manual tasks.
 2. Check the preview before saving. A profile stays in `~/.atelier/profile.json`. Choose a different private folder outside the checkout with `ATELIER_HOME` if needed.
-3. Check that status reports the queue and **10 tools**. In T3, add the HTTP MCP server named `atelier-portable` at the address printed by `plan`. The default is `http://127.0.0.1:4511/mcp`. An agent can do this with your approval. Keep any existing server separate.
+3. Check that status reports the queue and **12 tools**. In T3, add the HTTP MCP server named `atelier-portable` at the address printed by `plan`. The default is `http://127.0.0.1:4511/mcp`. An agent can do this with your approval. Keep any existing server separate.
 4. Run `node atelier.mjs build`. Select the printed `dist/personal` folder using the View menu above. A rebuild of an active frontend can also reload T3.
 5. Open **Home**. Capture one small task and check it appears. Open **Desk** in your chosen project and ask it to list your open cards. That tests both the frontend and the agent connection.
 

@@ -1,4 +1,5 @@
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/models";
+import { useNavigate } from "@tanstack/react-router";
 import { T, useGT } from "gt-react";
 import { useState, type ReactNode } from "react";
 import { useStore } from "zustand";
@@ -7,8 +8,11 @@ import { isElectron } from "~/env";
 import { SidebarInset } from "../components/ui/sidebar";
 import { WorkspacePageHeader } from "../components/WorkspacePageHeader";
 import { workspaceAreaProps } from "../lib/workspaceFocus";
+import { useComposerDraftStore } from "../composerDraftStore";
 import { useAllEnvironmentShellsBootstrapped, useProjects } from "../state/entities";
+import { buildThreadRouteParams } from "../threadRoutes";
 import { useDesk, type DeskState } from "./desk/desk";
+import { LiveDeskAnswer, useDeskAsk } from "./desk/DeskAnswer";
 import {
   createFixtureActions,
   fixtureProjectName,
@@ -16,13 +20,14 @@ import {
   fixtureThreadShells,
 } from "./fixtures";
 import { DeskAskBox } from "./home/AskBox";
+import type { BuildStart } from "./home/BuildToday";
 import { ClosedForYou } from "./home/ClosedForYou";
 import { spaceForThread } from "./home/cardMeta.logic";
 import { CardSpacesProvider } from "./home/cardParts";
 import { activeSpaceRows, cardAnchorId, queueItem as queueRow } from "./home/home.logic";
 import { HomeView, type HomeCardItem } from "./home/HomeView";
 import { ThreadTriageProvider } from "./home/threadTriage";
-import { emptySweep, type GuideItem, type Meeting } from "./home/sweep.logic";
+import { emptySweep, type BuildIdea, type GuideItem, type Meeting } from "./home/sweep.logic";
 import type { useSweep } from "./home/useSweep";
 import { useLiveSweep } from "./home/LiveSweep";
 import { LiveNeedsYouCard, ShellNeedsYouCard } from "./LiveNeedsYouCard";
@@ -32,9 +37,11 @@ import { queueApi } from "./queue/api";
 import {
   createMemoryTransport,
   fixtureClosedCards,
+  fixturePromise,
   fixtureQueueCards,
   fixtureQueueEnv,
   QUEUE_FIXTURE_IDS,
+  QUEUE_FIXTURE_THREAD_ID,
 } from "./queue/fixtures";
 import { retryLiveQueue, useLiveQueueStore } from "./queue/liveQueue";
 import type { QueueCard } from "./queue/model";
@@ -60,6 +67,7 @@ import { useNeedsYouEntries } from "./state";
 import { LiveAgentStrip } from "./turns/AgentStrip";
 import { withoutCoveredAsks } from "./turns/coveredCards.logic";
 import { track, useTimeOnPage } from "./usage";
+import { openCapture } from "./work/CaptureDialogHost";
 
 const NO_DELEGATED_THREADS: ReadonlySet<string> = new Set();
 
@@ -106,12 +114,49 @@ function queueItem(
   };
 }
 
-function HomeAskBox({ world, desk }: { world: SpacesWorld; desk: DeskState }) {
-  return <DeskAskBox desk={desk} canSend={world.canOperate} onSend={world.sendToLead} />;
+/** The Ask box, with Desk's answer to the last thing asked above it. */
+function LiveDeskAskBox({ world }: { world: SpacesWorld }) {
+  const desk = useDesk();
+  const navigate = useNavigate();
+  const send: SpacesWorld["sendToLead"] = async (lead, text, attachments) => {
+    const at = Date.now();
+    const result = await world.sendToLead(lead, text, attachments);
+    if (result.ok) {
+      track("desk.ask");
+      useDeskAsk.setState({
+        asked: { text, at, ref: { environmentId: lead.environmentId, threadId: lead.id } },
+      });
+    }
+    return result;
+  };
+  return (
+    <div className="flex min-w-0 flex-col gap-2">
+      <LiveDeskAnswer
+        onOpen={(ref) => {
+          void navigate({ to: "/$environmentId/$threadId", params: buildThreadRouteParams(ref) });
+        }}
+      />
+      <DeskAskBox desk={desk} canSend={world.canOperate} onSend={send} />
+    </div>
+  );
 }
 
-function LiveDeskAskBox({ world }: { world: SpacesWorld }) {
-  return <HomeAskBox world={world} desk={useDesk()} />;
+/** Starts the day's build: its thread with the first message written, or a new one. */
+function buildStartFrom(env: QueueCardEnv, world: SpacesWorld): BuildStart {
+  return {
+    threadTitle: (threadId) => env.lookupThread(threadId)?.title ?? null,
+    openThread: (threadId, text) => {
+      const thread = world.threads.find(({ id }) => id === threadId);
+      if (thread && text !== null) {
+        const drafts = useComposerDraftStore.getState();
+        const ref = { environmentId: thread.environmentId, threadId: thread.id };
+        // Something half-written there is the user's own, so it stays.
+        if (!drafts.getComposerDraft(ref)?.prompt.trim()) drafts.setPrompt(ref, text);
+      }
+      env.openThread(threadId);
+    },
+    newThread: (text) => openCapture({ text }),
+  };
 }
 
 function LiveHome({ target }: { target?: string | undefined }) {
@@ -136,6 +181,7 @@ function LiveHome({ target }: { target?: string | undefined }) {
   const { env, sendToThread } = useLiveQueueEnv();
   const queueActions = useQueueCardActions(queueStore, queueApi, sendToThread, env.slack);
   const { lastChecked, sweep } = useLiveSweep();
+  const buildStart = buildStartFrom(env, world);
   useTimeOnPage("home.close", true);
   return (
     <ThreadTriageProvider>
@@ -169,6 +215,8 @@ function LiveHome({ target }: { target?: string | undefined }) {
           onOpenSpace={world.openSpace}
           onOpenAllSpaces={world.openSpaces}
           agents={<LiveAgentStrip />}
+          buildStart={buildStart}
+          onAnswerPromise={queueActions.answerPromise}
           closed={
             <ClosedForYou
               store={queueStore}
@@ -260,11 +308,31 @@ function useSampleSweep(nowMs: number): ReturnType<typeof useSweep> {
       minutes: 15,
     },
   ];
+  const build: BuildIdea[] = [
+    {
+      id: "beacon-demo",
+      title: gt`Record the two-minute Beacon demo`,
+      why: gt`Three customers ask what it looks like every week, and you decided it goes out before the launch.`,
+      first: gt`Pick the one customer story the demo follows.`,
+      minutes: 120,
+      thread: QUEUE_FIXTURE_THREAD_ID,
+      brief: gt`Help me record the Beacon demo. Start with three customer stories I could follow, and say which one you would pick.`,
+    },
+    {
+      id: "workshop-exercise",
+      title: gt`Design the opening exercise for the workshop`,
+      why: gt`The agenda is set, and this is the only part nobody owns.`,
+      first: gt`Write down what people should be able to do after ten minutes.`,
+      minutes: 60,
+    },
+  ];
   return {
     brief: {
       ...emptySweep,
       at: new Date(nowMs - 12 * 60_000).toISOString(),
       guide,
+      build,
+      buildAt: new Date(nowMs - 60 * 60_000).toISOString(),
       meetings,
       minutes: {
         [QUEUE_FIXTURE_IDS.ask]: 5,
@@ -289,7 +357,7 @@ function FixtureHome() {
   });
   const actions = createFixtureActions(() => {});
   const [queue] = useState(() => {
-    const cards = fixtureQueueCards(nowMs);
+    const cards = [...fixtureQueueCards(nowMs), fixturePromise(nowMs)];
     const closed = fixtureClosedCards(nowMs);
     return {
       store: createQueueStore(cards),
@@ -355,7 +423,13 @@ function FixtureHome() {
             onReopen={queueActions.reopen}
           />
         }
-        askBox={<HomeAskBox world={world} desk={desk} />}
+        buildStart={{
+          threadTitle: (threadId) => threadTitles.get(threadId) ?? null,
+          openThread: () => {},
+          newThread: () => {},
+        }}
+        onAnswerPromise={queueActions.answerPromise}
+        askBox={<DeskAskBox desk={desk} canSend={world.canOperate} onSend={world.sendToLead} />}
       />
     </CardSpacesProvider>
   );

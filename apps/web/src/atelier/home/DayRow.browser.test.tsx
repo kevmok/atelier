@@ -19,6 +19,15 @@ function tuesday(): Disposable {
   vi.setSystemTime(Date.parse(`${MINUTE}:00Z`));
   const clock = vi.spyOn(minuteTick, "getSnapshot").mockReturnValue(MINUTE);
   localStorage.clear();
+  // No piece of work to build today, so the day itself leads.
+  localStorage.setItem(
+    "atelier:build-today:sample",
+    JSON.stringify({
+      date: "2026-12-22",
+      skipped: ["beacon-demo", "workshop-exercise"],
+      started: null,
+    }),
+  );
   return {
     [Symbol.dispose]() {
       toastManager.close();
@@ -54,6 +63,7 @@ it("shows the day in order with the first thing open, and opens another card in 
   await expect.element(list.getByRole("heading", { name: /^Today/ })).toBeVisible();
   const names = list.getByRole("heading", { level: 2 }).elements();
   expect(names.map((h) => h.textContent?.replace(/\d.*/, ""))).toEqual([
+    "Did you agree to this?",
     "Today",
     "Agents",
     "Next ",

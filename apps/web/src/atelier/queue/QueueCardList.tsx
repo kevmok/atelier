@@ -13,7 +13,7 @@ import { queueApi, QueueRequestError, type QueueTransport } from "./api";
 import { track } from "../usage";
 import { draftCopyLogEntry } from "./card.logic";
 import { editDraft, withDraftText } from "./draftEdits";
-import type { QueueCard } from "./model";
+import type { CardChangeInput, QueueCard } from "./model";
 import {
   QueueCardView,
   type QueueCardActions,
@@ -126,6 +126,54 @@ export function useQueueCardActions(
         onClick: () => {
           toastManager.close(toastId);
           void due(card, card.deadline, true);
+        },
+      },
+    });
+  };
+
+  // The card leaves the place it was in, but stays open: Home shows it again somewhere else.
+  const change = async (
+    card: QueueCard,
+    title: string,
+    changes: ReadonlyArray<CardChangeInput["what"]>,
+    description: string = card.title,
+  ) => {
+    setHidden(store, card.id, true);
+    const settle = () => setHidden(store, card.id, false);
+    let made: Awaited<ReturnType<QueueTransport["change"]>>;
+    try {
+      made = await transport.change(changes.map((what) => ({ card: card.id, what })));
+    } catch (cause) {
+      settle();
+      toastManager.add({
+        type: "error",
+        title: gt`Couldn't update the card`,
+        description: describe(cause),
+      });
+      return;
+    }
+    for (const next of made.cards) applyCard(store, next);
+    settle();
+    const undoAll = async () => {
+      seen("card.undo", card);
+      try {
+        // Last first, so each one finds the card as it left it.
+        for (const { id } of made.changes.toReversed())
+          applyCard(store, await transport.undoChange(id));
+      } catch (cause) {
+        toastManager.add({ type: "error", title: gt`Couldn't undo`, description: describe(cause) });
+      }
+    };
+    const toastId = toastManager.add({
+      type: "success",
+      title,
+      description,
+      timeout: 8000,
+      actionProps: {
+        children: gt`Undo`,
+        onClick: () => {
+          toastManager.close(toastId);
+          void undoAll();
         },
       },
     });
@@ -252,6 +300,26 @@ export function useQueueCardActions(
     due: (card, deadline) => {
       seen("card.due", card, deadline === null ? "removed" : "set");
       void due(card, deadline);
+    },
+    hold: (card) => {
+      seen("card.hold", card);
+      void change(card, gt`On hold`, ["hold"], gt`It waits in Waiting until you bring it back.`);
+    },
+    resume: (card) => {
+      seen("card.resume", card);
+      void change(card, gt`Back in your day`, ["resume"]);
+    },
+    answerPromise: (card, answer) => {
+      seen("promise.answer", card, answer);
+      if (answer === "yes") void change(card, gt`Added to your day`, ["agree"]);
+      else if (answer === "hold")
+        void change(
+          card,
+          gt`Noted, and on hold`,
+          ["agree", "hold"],
+          gt`It waits in Waiting until you bring it back.`,
+        );
+      else void change(card, gt`Taken off`, ["drop"]);
     },
     reopen: (card) => void reopen(card),
     editDraft: edit,

@@ -49,6 +49,40 @@ export interface QueueCard {
   /** The user's edit of `draft`, and the draft it started from. */
   readonly user_draft: string | null;
   readonly user_draft_base: string | null;
+  /** When the user put it on hold. It stays open in Waiting until they bring it back. */
+  readonly held_at: string | null;
+  /** `asked`: an agent thinks the user promised this and waits for their yes. */
+  readonly confirm: "asked" | "agreed" | null;
+}
+
+export type CardChangeKind =
+  | "hold"
+  | "resume"
+  | "agree"
+  | "done"
+  | "drop"
+  | "reopen"
+  | "date"
+  | "edit";
+
+/** One change the user asked for, as the queue applies it. */
+export interface CardChangeInput {
+  readonly card: string;
+  readonly what: CardChangeKind;
+  readonly note?: string;
+}
+
+/** A change the queue made for the user, which it can undo. */
+export interface CardChange {
+  readonly id: number;
+  readonly cardId: string;
+  readonly title: string;
+  readonly what: CardChangeKind;
+  /** The user's words to Desk. Null = they clicked it on Home. */
+  readonly said: string | null;
+  /** The date it set, for `date`. */
+  readonly deadline: string | null;
+  readonly undone: boolean;
 }
 
 export interface ReplyLogEntry {
@@ -101,5 +135,41 @@ export function parseQueueCard(raw: unknown): QueueCard | null {
     send_to: stringOrNull(r.send_to),
     user_draft: stringOrNull(r.user_draft),
     user_draft_base: stringOrNull(r.user_draft_base),
+    held_at: stringOrNull(r.held_at),
+    confirm: r.confirm === "asked" || r.confirm === "agreed" ? r.confirm : null,
   };
+}
+
+const CARD_CHANGE_KINDS = [
+  "hold",
+  "resume",
+  "agree",
+  "done",
+  "drop",
+  "reopen",
+  "date",
+  "edit",
+] as const satisfies ReadonlyArray<CardChangeKind>;
+
+export function parseCardChanges(raw: unknown): ReadonlyArray<CardChange> {
+  const list = (raw as { changes?: unknown } | null)?.changes;
+  if (!Array.isArray(list)) return [];
+  return list.flatMap((entry: unknown): CardChange[] => {
+    if (typeof entry !== "object" || entry === null) return [];
+    const r = entry as Record<string, unknown>;
+    if (typeof r.id !== "number" || typeof r.card_id !== "string") return [];
+    if (typeof r.title !== "string" || !oneOf(CARD_CHANGE_KINDS, r.what)) return [];
+    const after = (r.after ?? {}) as Record<string, unknown>;
+    return [
+      {
+        id: r.id,
+        cardId: r.card_id,
+        title: r.title,
+        what: r.what,
+        said: stringOrNull(r.said),
+        deadline: stringOrNull(after.deadline),
+        undone: stringOrNull(r.undone_at) !== null,
+      },
+    ];
+  });
 }

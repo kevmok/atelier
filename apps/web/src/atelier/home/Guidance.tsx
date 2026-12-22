@@ -69,8 +69,20 @@ export function Guide({
   }
   const steps = [
     {
+      title: gt`Build one thing`,
+      text: gt`Build today is one piece of real work to make or decide. Start opens a chat with the first message written. Show another swaps it. Quick ones holds the short messages, so you can do them together.`,
+      action: gt`Open Your day`,
+      run: () => go("needs"),
+    },
+    {
+      title: gt`Tell Desk what to change`,
+      text: gt`Type in the Ask box as you would say it: “not now, I don’t have the accounts yet” or “move it to Friday”. The answer shows on Home, and every change has an Undo.`,
+      action: gt`Open Your day`,
+      run: () => go("needs"),
+    },
+    {
       title: gt`Review what needs you`,
-      text: gt`Use J and K to move between cards. Mark finished work done. Snooze a task for later or dismiss an irrelevant suggestion.`,
+      text: gt`Use J and K to move between cards. Mark finished work done. Put on hold keeps a card out of your day until you bring it back. Dismiss an irrelevant suggestion.`,
       action: gt`Open Your day`,
       run: () => go("needs"),
     },

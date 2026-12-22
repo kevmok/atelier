@@ -9,7 +9,7 @@ import {
   PlusIcon,
   XIcon,
 } from "lucide-react";
-import { useRef, useState, type DragEvent } from "react";
+import { useRef, useState, type DragEvent, type ReactNode } from "react";
 
 import { Button } from "../../components/ui/button";
 import { Spinner } from "../../components/ui/spinner";
@@ -42,11 +42,14 @@ export function SpaceComposer({
   canSend,
   onSend,
   placeholder,
+  sentNote,
 }: {
   lead: EnvironmentThreadShell | null;
   canSend: boolean;
   /** Shown in the empty field once there is a lead. Defaults to "Message <lead title>". */
   placeholder?: string;
+  /** Replaces "Queued for the lead." after a send. */
+  sentNote?: ReactNode;
   onSend: (
     lead: EnvironmentThreadShell,
     text: string,
@@ -210,7 +213,7 @@ export function SpaceComposer({
             ) : state.kind === "sent" ? (
               <span className="inline-flex items-center gap-1.5">
                 <CheckIcon aria-hidden className="size-3.5 text-success" />
-                <T>Queued for the lead.</T>
+                {sentNote ?? <T>Queued for the lead.</T>}
               </span>
             ) : state.kind === "error" ? (
               <span className="inline-flex items-center gap-1.5 text-destructive-foreground">

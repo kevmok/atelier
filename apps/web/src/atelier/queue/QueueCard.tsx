@@ -2,8 +2,8 @@ import { profile } from "../profile";
 import { T, useGT, Var } from "gt-react";
 import {
   BotIcon,
-  CalendarIcon,
   CalendarCheckIcon,
+  CalendarIcon,
   CheckIcon,
   ChevronDownIcon,
   CircleSlashIcon,
@@ -16,6 +16,8 @@ import {
   MessageCircleQuestionIcon,
   MessageSquareReplyIcon,
   MessagesSquareIcon,
+  PauseIcon,
+  PlayIcon,
   SendHorizontalIcon,
 } from "lucide-react";
 import { useState, type FormEvent, type ReactNode } from "react";
@@ -108,6 +110,11 @@ export interface QueueCardActions {
   readonly dismiss: (card: QueueCard, reason: DismissReason, note: string | null) => void;
   /** A date (YYYY-MM-DD) or null for none. The card stays, so this only offers Undo. */
   readonly due: (card: QueueCard, deadline: string | null) => void;
+  /** Out of the way until the user brings it back. */
+  readonly hold: (card: QueueCard) => void;
+  readonly resume: (card: QueueCard) => void;
+  /** The user's answer to "did you agree to this?". */
+  readonly answerPromise: (card: QueueCard, answer: "yes" | "hold" | "no") => void;
   /** Puts a card an agent closed back on the list. */
   readonly reopen: (card: QueueCard) => void;
   /** Shows and saves the user's words. `base` is the agent's draft they started from. */
@@ -832,6 +839,16 @@ export function QueueCardView({
   if (card.reopened_at !== null) {
     crumbParts.push({ key: "reopened", node: <T>you reopened it</T> });
   }
+  if (card.held_at !== null) {
+    crumbParts.push({
+      key: "held",
+      node: (
+        <span className="text-foreground">
+          <T>on hold</T>
+        </span>
+      ),
+    });
+  }
   if (card.from_person) crumbParts.push({ key: "from", node: card.from_person });
   if (card.deadline) {
     crumbParts.push({ key: "deadline", node: <DeadlinePart deadline={card.deadline} /> });
@@ -939,6 +956,25 @@ export function QueueCardView({
             <div className="text-xs text-muted-foreground">
               <DueTool deadline={card.deadline} onDue={(date) => actions.due(card, date)} />
             </div>
+            {card.confirm === "asked" ? null : (
+              <button
+                type="button"
+                className="inline-flex min-h-7 items-center gap-1 text-xs text-muted-foreground hover:text-foreground pointer-coarse:min-h-11"
+                onClick={() => (card.held_at === null ? actions.hold(card) : actions.resume(card))}
+              >
+                {card.held_at === null ? (
+                  <>
+                    <PauseIcon aria-hidden className="size-3.5 shrink-0" />
+                    <T>Put on hold</T>
+                  </>
+                ) : (
+                  <>
+                    <PlayIcon aria-hidden className="size-3.5 shrink-0" />
+                    <T>Bring it back</T>
+                  </>
+                )}
+              </button>
+            )}
             {panel.type === "body" && compact && card.body ? (
               <button
                 type="button"

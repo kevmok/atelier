@@ -70,7 +70,7 @@ test("mapped loopback ports, MCP health and a complete decision on a private que
       assert.equal(health.ok, true);
       if (server === http) {
         assert.equal(health.queue, "ok");
-        assert.equal(health.tools, 10);
+        assert.equal(health.tools, 12);
       }
     }
     assert.equal((await request(server, `http://example.invalid:${port}/health`)).status, 403);
@@ -160,11 +160,22 @@ test("Home can save waits and the MCP update tool can only write briefing sectio
     },
     { id: "prep", meeting: meetings[0].url, say: "Get ready.", remindAt: "2030-01-08T13:30:00Z" },
   ];
+  const build = [
+    {
+      id: "map",
+      title: "Draw the seed map",
+      why: "Every bin question needs it.",
+      minutes: 90,
+      thread: "sample-seeds",
+      brief: "Help me draw the seed map.",
+    },
+  ];
   const outcomes = [{ title: "Label the bins", cards: ["queue:1"] }];
   const signals = [{ card: "queue:1", state: "waiting" }];
   const unavailable = ["Inbox"];
   const published = await call("update_home_brief", {
     guide,
+    build,
     signals,
     unavailable,
     meetings,
@@ -181,6 +192,8 @@ test("Home can save waits and the MCP update tool can only write briefing sectio
     at: published.at,
     guide,
     guideAt: published.at,
+    build,
+    buildAt: published.at,
     signalsAt: published.at,
     signals,
     unavailable,
@@ -197,6 +210,8 @@ test("Home can save waits and the MCP update tool can only write briefing sectio
     { guideAt: published.at },
     { guide: [{ ...guide[0], meeting: meetings[0].url }] },
     { guide: [{ ...guide[0], done: true }] },
+    { build: [{ ...build[0], done: true }] },
+    { build: [{ id: "map", title: "Draw the seed map" }] },
     { meetings: [{ ...meetings[0], choice: { go: true } }] },
     { outcomes: [], at: "2030-01-08T00:00:00Z" },
     { calendarUnavailable: true, unexpected: 1 },
@@ -265,4 +280,67 @@ test("a draft keeps the Slack conversation it goes to", async (t) => {
   assert.equal((await listed()).send_to, send_to);
   await call("update_decision", { card_id, title: "Send Sam the launch notes" });
   assert.equal((await listed()).send_to, send_to);
+});
+
+test("what the user says becomes their own change, and a promise waits for their yes", async (t) => {
+  const { queue, client, call } = await services(t);
+  const post = (key, over = {}) =>
+    call("post_decision", {
+      kind: "meeting_followup",
+      action_kind: "send",
+      title: `Send Kit the ${key} list`,
+      confidence: 0.8,
+      source_links: [`https://notes.example.com/${key}`],
+      ...over,
+    });
+  const seeds = await post("seed");
+  const bins = await post("bin", { confirm: true });
+  assert.equal(
+    (await call("list_decisions")).cards.find((c) => c.id === bins.card_id).confirm,
+    "asked",
+  );
+  const said = "leave the seeds for now, and yes I did promise the bins";
+  const out = await call("change_cards", {
+    said,
+    changes: [
+      { card: seeds.card_id, what: "hold" },
+      { card: bins.card_id, what: "agree" },
+    ],
+  });
+  assert.deepEqual(
+    out.changes.map((c) => [c.what, c.title]),
+    [
+      ["hold", "Send Kit the seed list"],
+      ["agree", "Send Kit the bin list"],
+    ],
+  );
+  const { cards } = await call("list_decisions");
+  assert.ok(cards.find((c) => c.id === seeds.card_id).held_at);
+  assert.equal(cards.find((c) => c.id === bins.card_id).confirm, "agreed");
+  const listed = await call("list_card_changes");
+  assert.deepEqual(
+    listed.changes.map((c) => [c.what, c.said]),
+    [
+      ["agree", said],
+      ["hold", said],
+    ],
+  );
+  const undone = await request(
+    queue.server,
+    `http://127.0.0.1:4510/card-changes/${out.changes[0].id}/undo`,
+    { method: "POST", headers: { "content-type": "application/json" }, body: "{}" },
+  );
+  assert.equal(undone.status, 200);
+  assert.equal(queue.store.getCard(seeds.card_id).held_at, null);
+
+  for (const args of [
+    { changes: [{ card: seeds.card_id, what: "hold" }] },
+    { said, changes: [{ card: seeds.card_id, what: "send" }] },
+    { said, changes: [{ card: "gone", what: "hold" }] },
+    { said, changes: [{ card: seeds.card_id, what: "date", date: "soon" }] },
+  ]) {
+    const rejected = await client.callTool({ name: "change_cards", arguments: args });
+    assert.equal(rejected.isError, true, JSON.stringify(args));
+  }
+  assert.equal(queue.store.getCard(seeds.card_id).held_at, null);
 });

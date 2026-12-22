@@ -98,6 +98,8 @@ export function buildDay(
   const needs = new Set<string>();
   const overdue = new Set<string>();
   const optional = new Set<string>();
+  const held = new Set<string>();
+  const asked = new Set<string>();
   const tomorrow = addDays(today, 1);
   const dueTomorrow: HomeCardItem[] = [];
   const signals = new Map(sweep.signals?.map((s) => [s.card, s.state]));
@@ -127,6 +129,17 @@ export function buildDay(
         id: item.key,
         reply: replies.find((r) => r.person === w.person)?.url,
       });
+    // Not work yet: the user has not said they agreed to it.
+    if (card?.confirm === "asked") {
+      asked.add(item.key);
+      continue;
+    }
+    // Put on hold by the user. A date going by or an agent's advice does not bring it back.
+    if (card?.held_at) {
+      held.add(item.key);
+      pending.add(item.key);
+      continue;
+    }
     const changed =
       replies.length > 0 ||
       waits.some((w) => w.date <= today || (card && card.updated_at !== w.version));
@@ -185,6 +198,8 @@ export function buildDay(
     needs,
     overdue,
     optional,
+    held,
+    asked,
     dueTomorrow,
     firstTomorrow,
     handoffs,
@@ -198,6 +213,7 @@ export function buildDay(
 }
 export type Day = ReturnType<typeof buildDay>;
 export function inView(view: View, day: Day, key: string) {
+  if (day.asked.has(key)) return view === "all";
   switch (view) {
     // The whole day: all but what waits on someone else.
     case "needs":
@@ -348,7 +364,7 @@ export function priority(
 
 export function focusChoices(items: readonly HomeCardItem[], day: Day, now: number) {
   const rows = items
-    .filter((item) => item.queue)
+    .filter((item) => item.queue && !day.asked.has(item.key))
     .map((item) => {
       const waiting = day.pending.has(item.key) && !day.needs.has(item.key);
       return { item, waiting, reason: priority(item, day, now) };

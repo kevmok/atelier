@@ -33,6 +33,7 @@ import {
   type Urgency,
 } from "./rules.ts";
 import { createBriefing } from "./briefing.ts";
+import { createChanges } from "./changes.ts";
 import { createSettings } from "./settings.ts";
 import { createSweepLog, instant } from "./sweeps.ts";
 import { createUsageLog } from "./usage.ts";
@@ -99,6 +100,10 @@ export interface Card {
   /** The user's edit of `draft`, and the draft it started from. Posts and patches leave both. */
   user_draft: string | null;
   user_draft_base: string | null;
+  /** When the user said "not now". The card stays open, out of the way, until they take it up again. */
+  held_at: string | null;
+  /** 'asked' = an agent thinks the user promised this and waits for their yes. Null = nothing to ask. */
+  confirm: "asked" | "agreed" | null;
 }
 
 export type RankedCard = Card & { score_parts?: ScoreParts };
@@ -188,7 +193,7 @@ const CONTENT_FIELDS = [
 type ContentField = (typeof CONTENT_FIELDS)[number];
 type CardFields = Partial<{ [K in ContentField]: Card[K] }>;
 
-const POST_KEYS = new Set<string>([...CONTENT_FIELDS, "source_links"]);
+const POST_KEYS = new Set<string>([...CONTENT_FIELDS, "source_links", "confirm"]);
 const PATCH_KEYS = new Set<string>([...CONTENT_FIELDS, "add_source_links"]);
 const THRESHOLD_FIELDS: ContentField[] = [
   "kind",
@@ -392,6 +397,8 @@ function toCard(r: Row): Card {
     reopened_at: (r.reopened_at as string | null) ?? null,
     user_draft: (r.user_draft as string | null) ?? null,
     user_draft_base: (r.user_draft_base as string | null) ?? null,
+    held_at: (r.held_at as string | null) ?? null,
+    confirm: r.confirm === "asked" || r.confirm === "agreed" ? r.confirm : null,
   };
 }
 
@@ -428,6 +435,8 @@ function cardParams(c: Card): Row {
     reopened_at: c.reopened_at,
     user_draft: c.user_draft,
     user_draft_base: c.user_draft_base,
+    held_at: c.held_at,
+    confirm: c.confirm,
   };
 }
 
@@ -677,6 +686,8 @@ export function createStore(opts: StoreOptions) {
     const o = asObject(body);
     const warnings = unknownKeys(o, POST_KEYS);
     const fields = parseCardFields(o, "create");
+    // Asked once, when the card is new: a later post never takes the user's answer back.
+    const confirm = optBool(o, "confirm") ? ("asked" as const) : null;
     const links = optStringArray(o, "source_links");
     if (!links || links.length === 0) {
       return {
@@ -745,6 +756,8 @@ export function createStore(opts: StoreOptions) {
         reopened_at: null,
         user_draft: null,
         user_draft_base: null,
+        held_at: null,
+        confirm,
       };
       const next: Card = { ...base, ...stripUndefined(fields) };
       if (next.kind === "unsent_draft" && !next.action_kind) next.action_kind = "send";
@@ -919,6 +932,31 @@ export function createStore(opts: StoreOptions) {
     });
   }
 
+  function addDismissal(card: Card, reason: DismissReason, note: string | null, at: string) {
+    const res = db
+      .prepare(
+        "INSERT INTO dismissals (card_id, reason, note, kind, space_id, title, identity_keys, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+      )
+      .run(
+        card.id,
+        reason,
+        note,
+        card.kind,
+        card.space_id,
+        card.title,
+        JSON.stringify(card.identity_keys),
+        at,
+      );
+    return Number(res.lastInsertRowid);
+  }
+
+  /** Undo: the dismissal no longer teaches the ranking anything. */
+  function dropDismissal(cardId: string) {
+    db.prepare(
+      "DELETE FROM dismissals WHERE id = (SELECT MAX(id) FROM dismissals WHERE card_id = ?)",
+    ).run(cardId);
+  }
+
   function dismissCard(
     id: string,
     body: unknown,
@@ -931,26 +969,13 @@ export function createStore(opts: StoreOptions) {
       const card = requireCard(id);
       if (card.status === "dismissed") return { changed: false, card };
       const t = isoNow(now());
-      const res = db
-        .prepare(
-          "INSERT INTO dismissals (card_id, reason, note, kind, space_id, title, identity_keys, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
-        )
-        .run(
-          card.id,
-          reason,
-          note,
-          card.kind,
-          card.space_id,
-          card.title,
-          JSON.stringify(card.identity_keys),
-          t,
-        );
+      const dismissalId = addDismissal(card, reason, note, t);
       const next = setStatus(
         card,
         { status: "dismissed", resolved_at: t, snoozed_until: null, resolution_note: note },
         "dismissed",
       );
-      return { changed: true, card: next, dismissal_id: Number(res.lastInsertRowid) };
+      return { changed: true, card: next, dismissal_id: dismissalId };
     });
   }
 
@@ -958,12 +983,7 @@ export function createStore(opts: StoreOptions) {
     return tx(() => {
       const card = requireCard(id);
       if (card.status === "open") return { changed: false, card };
-      if (card.status === "dismissed") {
-        // Undo: the dismissal no longer teaches the ranking anything.
-        db.prepare(
-          "DELETE FROM dismissals WHERE id = (SELECT MAX(id) FROM dismissals WHERE card_id = ?)",
-        ).run(card.id);
-      }
+      if (card.status === "dismissed") dropDismissal(card.id);
       const overruled = card.status === "resolved" && card.resolution_note !== null;
       return {
         changed: true,
@@ -1405,7 +1425,7 @@ export function createStore(opts: StoreOptions) {
         learning_log: count("learning_log"),
       };
       db.exec(
-        "DELETE FROM card_keys; DELETE FROM cards; DELETE FROM dismissals; DELETE FROM learning_log;",
+        "DELETE FROM card_keys; DELETE FROM cards; DELETE FROM dismissals; DELETE FROM learning_log; DELETE FROM card_changes;",
       );
       if (all) {
         counts.spaces = count("spaces");
@@ -1420,6 +1440,21 @@ export function createStore(opts: StoreOptions) {
   const usage = createUsageLog({ db, now });
   const settings = createSettings({ db, now, emit, tx });
   const briefing = createBriefing({ db, now, emit, tx });
+  const changes = createChanges({
+    db,
+    now,
+    emit,
+    tx,
+    requireCard,
+    addDismissal,
+    dropDismissal,
+    saveCard: (card) => {
+      const next =
+        card.status === "open" ? { ...card, score: scoreCard(card, rankContext()).score } : card;
+      updateCardStmt.run(cardParams(next));
+      return next;
+    },
+  });
 
   return {
     upsertCard,
@@ -1438,6 +1473,9 @@ export function createStore(opts: StoreOptions) {
     listSweepRuns: sweeps.listSweepRuns,
     logUsage: usage.logUsage,
     getUsage: usage.getUsage,
+    applyChanges: changes.applyChanges,
+    undoChange: changes.undoChange,
+    listChanges: changes.listChanges,
     getBriefing: briefing.getBriefing,
     patchBriefing: briefing.patchBriefing,
     getSettings: settings.getSettings,

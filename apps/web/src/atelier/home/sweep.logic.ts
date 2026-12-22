@@ -37,7 +37,22 @@ const GuideItemSchema = Schema.Struct({
 export type GuideItem = typeof GuideItemSchema.Type;
 const GUIDE_LIMIT = 5;
 
-// An agent writes these three parts. They are read one by one, so a bad one never costs the rest.
+const BuildIdeaSchema = Schema.Struct({
+  id: Schema.String,
+  title: Schema.String,
+  why: Schema.String,
+  first: Schema.optional(Schema.String),
+  minutes: Schema.optional(Schema.Number),
+  card: Schema.optional(Schema.String),
+  thread: Schema.optional(Schema.String),
+  url: Schema.optional(Schema.String),
+  brief: Schema.optional(Schema.String),
+});
+/** Something to make or decide today, as opposed to answering people. */
+export type BuildIdea = typeof BuildIdeaSchema.Type;
+const BUILD_LIMIT = 3;
+
+// An agent writes these four parts. They are read one by one, so a bad one never costs the rest.
 const RawMeeting = Schema.Struct({
   ...MeetingSchema.fields,
   choice: Schema.optional(Schema.Unknown),
@@ -47,6 +62,8 @@ const Brief = Schema.Struct({
   at: Schema.String,
   guideAt: Schema.optional(Schema.String),
   guide: Schema.optional(Schema.Unknown),
+  buildAt: Schema.optional(Schema.String),
+  build: Schema.optional(Schema.Unknown),
   minutes: Schema.optional(Schema.Unknown),
   calendarUnavailable: Schema.optional(Schema.Boolean),
   unavailable: Schema.optional(Schema.Array(Schema.String)),
@@ -67,8 +84,9 @@ const Brief = Schema.Struct({
     Schema.Struct({ card: Schema.String, person: Schema.String, url: Schema.String }),
   ),
 });
-export type Sweep = Omit<typeof Brief.Type, "guide" | "minutes" | "meetings"> & {
+export type Sweep = Omit<typeof Brief.Type, "guide" | "build" | "minutes" | "meetings"> & {
   readonly guide?: readonly GuideItem[];
+  readonly build?: readonly BuildIdea[];
   /** How long each card takes, by card ID. */
   readonly minutes?: Readonly<Record<string, number>>;
   readonly meetings: readonly Meeting[];
@@ -77,6 +95,7 @@ export const emptySweep: Sweep = { at: "", meetings: [], outcomes: [], replies: 
 
 const isBrief = Schema.is(Brief);
 const isGuideItem = Schema.is(GuideItemSchema);
+const isBuildIdea = Schema.is(BuildIdeaSchema);
 const isChoice = Schema.is(ChoiceSchema);
 const isBackground = Schema.is(BackgroundSchema);
 
@@ -103,6 +122,24 @@ function readGuide(raw: unknown): readonly GuideItem[] {
       return true;
     })
     .slice(0, GUIDE_LIMIT);
+}
+
+function readBuild(raw: unknown): readonly BuildIdea[] {
+  if (!Array.isArray(raw)) return [];
+  const seen = new Set<string>();
+  return raw
+    .filter(isBuildIdea)
+    .filter(({ id, title, why }) => {
+      if (!id.trim() || !title.trim() || !why.trim() || seen.has(id)) return false;
+      seen.add(id);
+      return true;
+    })
+    .slice(0, BUILD_LIMIT)
+    .map(({ minutes, url, ...idea }) => ({
+      ...idea,
+      ...(minutes !== undefined && Number.isFinite(minutes) && minutes > 0 ? { minutes } : {}),
+      ...(url !== undefined && isSafeLink(url) ? { url } : {}),
+    }));
 }
 
 /** Whole minutes by card ID, leaving out anything that is not a real length of time. */
@@ -164,11 +201,13 @@ export function readBrief(
     const b: unknown = typeof contents === "string" ? JSON.parse(contents) : contents;
     if (!isBrief(b) || !Number.isFinite(Date.parse(b.at))) return emptySweep;
     const guide = sections.outcomes ? readGuide(b.guide) : [];
+    const build = sections.outcomes ? readBuild(b.build) : [];
     const minutes = sections.triage ? readMinutes(b.minutes) : {};
     // Select explicitly so the queue's waiting list and disabled workflows never enter Home state.
     return {
       at: b.at,
       ...(guide.length ? { guide, guideAt: b.guideAt ?? b.at } : {}),
+      ...(build.length ? { build, buildAt: b.buildAt ?? b.at } : {}),
       ...(Object.keys(minutes).length ? { minutes } : {}),
       ...(sections.triage && b.signals
         ? { signals: b.signals, signalsAt: b.signalsAt ?? b.at }
@@ -246,6 +285,7 @@ export function tomorrowChoices(items: readonly HomeCardItem[], day: Day) {
   return items
     .flatMap((item) => {
       if (!item.queue) return [];
+      if (day.asked.has(item.key) || day.held.has(item.key)) return [];
       const wait = day.people.filter((w) => w.id === item.key);
       const follow = wait.some((w) => w.date <= tomorrow);
       if (day.pending.has(item.key) && !day.needs.has(item.key) && !follow) return [];

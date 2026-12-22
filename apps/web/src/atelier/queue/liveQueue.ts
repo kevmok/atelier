@@ -15,6 +15,7 @@ let holders = 0;
 const spaceListeners = new Set<() => void>();
 const sweepListeners = new Set<() => void>();
 const briefingListeners = new Set<() => void>();
+const changeListeners = new Set<() => void>();
 
 /** Runs `listener` on each `space.updated` event of the shared connection. Spaces reload on it. */
 export function onLiveSpaceUpdated(listener: () => void): () => void {
@@ -32,6 +33,12 @@ export function onLiveSweepLogged(listener: () => void): () => void {
 export function onLiveBriefingUpdated(listener: () => void): () => void {
   briefingListeners.add(listener);
   return () => briefingListeners.delete(listener);
+}
+
+/** Runs `listener` when a card was changed for the user or a change was undone. */
+export function onLiveCardChanges(listener: () => void): () => void {
+  changeListeners.add(listener);
+  return () => changeListeners.delete(listener);
 }
 
 function acquire() {
@@ -57,6 +64,9 @@ function acquire() {
       });
       source.addEventListener("briefing.updated", () => {
         for (const listener of Array.from(briefingListeners)) listener();
+      });
+      source.addEventListener("changes.updated", () => {
+        for (const listener of Array.from(changeListeners)) listener();
       });
       return source;
     },

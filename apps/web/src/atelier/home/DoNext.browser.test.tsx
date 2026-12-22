@@ -25,6 +25,15 @@ function tuesday(): Disposable {
   vi.setSystemTime(NOW);
   const clock = vi.spyOn(minuteTick, "getSnapshot").mockReturnValue(MINUTE);
   localStorage.clear();
+  // No piece of work to build today, so the day itself leads.
+  localStorage.setItem(
+    "atelier:build-today:sample",
+    JSON.stringify({
+      date: "2026-12-22",
+      skipped: ["beacon-demo", "workshop-exercise"],
+      started: null,
+    }),
+  );
   return {
     [Symbol.dispose]() {
       toastManager.close();
@@ -43,7 +52,7 @@ const sampleHome = (
   </ToastProvider>
 );
 
-it("leads with one thing to do, and Later hides it until the next day", async () => {
+it("leads with one thing to do, and Not today hides it until the next day", async () => {
   using _clock = tuesday();
   await page.viewport(1100, 900);
   await using screen = await render(sampleHome);
@@ -52,7 +61,7 @@ it("leads with one thing to do, and Later hides it until the next day", async ()
   await expect.element(next.getByText("About 5 minutes.")).toBeVisible();
   await expect.element(next.getByRole("button", { name: /^Update the launch/ })).toBeVisible();
 
-  await userEvent.click(next.getByRole("button", { name: "Later" }));
+  await userEvent.click(next.getByRole("button", { name: "Not today" }));
   await expect
     .element(next.getByRole("heading", { name: /^Get ready for the workshop/ }))
     .toBeVisible();
@@ -61,7 +70,7 @@ it("leads with one thing to do, and Later hides it until the next day", async ()
 
   // With all of them put off, Home goes back to its own suggestion.
   for (let left = 3; left > 0; left--)
-    await userEvent.click(next.getByRole("button", { name: "Later" }));
+    await userEvent.click(next.getByRole("button", { name: "Not today" }));
   await expect.element(next).not.toBeInTheDocument();
   await expect.element(screen.getByRole("button", { name: "Meeting prep" })).toBeVisible();
 });

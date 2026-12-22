@@ -24,13 +24,13 @@ export function rowAnchorId(item: HomeCardItem) {
   return item.anchorId + "-row";
 }
 
-/** "15 min", "1 hour", "3 hours", then "a day or more". */
-function useDuration() {
+/** "15 min", "1 hour", "1.5 hours", then "a day or more". */
+export function useDuration() {
   const gt = useGT();
   return (minutes: number) => {
     if (minutes < 60) return gt`${{ minutes }} min`;
     if (minutes >= 480) return gt`a day or more`;
-    const hours = Math.round(minutes / 60);
+    const hours = Math.round(minutes / 30) / 2;
     return hours === 1 ? gt`1 hour` : gt`${{ hours }} hours`;
   };
 }
@@ -110,6 +110,16 @@ export function DayRow({
       node: (
         <span>
           <T>you reopened it</T>
+        </span>
+      ),
+    });
+  }
+  if (queue && queue.held_at !== null) {
+    parts.push({
+      key: "held",
+      node: (
+        <span>
+          <T>on hold</T>
         </span>
       ),
     });

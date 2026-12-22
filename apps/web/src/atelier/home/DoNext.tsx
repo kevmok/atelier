@@ -5,6 +5,7 @@ import { Button } from "~/components/ui/button";
 import { toastManager } from "~/components/ui/toast";
 import { useLocalStorage } from "~/hooks/useLocalStorage";
 import { storageKeyFor } from "../profile";
+import { useDuration } from "./DayRow";
 import type { NextStep } from "./doNext.logic";
 
 const LaterSchema = Schema.Struct({ date: Schema.String, ids: Schema.Array(Schema.String) });
@@ -29,20 +30,16 @@ export function useLater(sample: boolean, today: string) {
 /** The first item and up to two more; the rest wait their turn. */
 export const SHOWN_STEPS = 3;
 
-export function DoNext({
-  steps,
-  onOpen,
-  later,
-}: {
-  steps: readonly NextStep[];
-  onOpen: (step: NextStep) => void;
-  later: Pick<ReturnType<typeof useLater>, "add" | "remove">;
-}) {
+interface DoNextProps {
+  readonly steps: readonly NextStep[];
+  readonly onOpen: (step: NextStep) => void;
+  readonly later: Pick<ReturnType<typeof useLater>, "add" | "remove">;
+}
+
+/** Puts an item off until tomorrow, with Undo. */
+function usePutOff(later: DoNextProps["later"]) {
   const gt = useGT();
-  const [first, ...rest] = steps.slice(0, SHOWN_STEPS);
-  if (!first) return null;
-  const minutes = first.minutes === undefined ? null : Math.max(1, Math.round(first.minutes));
-  function putOff(step: NextStep, title: string) {
+  return (step: NextStep, title: string) => {
     later.add(step.id);
     const toastId = toastManager.add({
       type: "success",
@@ -57,7 +54,84 @@ export function DoNext({
         },
       },
     });
-  }
+  };
+}
+
+const wholeMinutes = (step: NextStep) =>
+  step.minutes === undefined ? null : Math.max(1, Math.round(step.minutes));
+
+/** Under a piece of real work: the short things together, so they take one sitting and not a day. */
+export function QuickOnes({ steps, onOpen, later }: DoNextProps) {
+  const gt = useGT();
+  const duration = useDuration();
+  const putOff = usePutOff(later);
+  if (steps.length === 0) return null;
+  const total = steps.reduce((sum, step) => sum + (wholeMinutes(step) ?? 0), 0);
+  return (
+    <section aria-label={gt`Quick ones`} className="flex min-w-0 flex-col gap-1">
+      <h2 className="flex items-baseline justify-between gap-3 text-body font-medium text-foreground">
+        <T>Quick ones</T>
+        {total > 0 ? (
+          <span className="shrink-0 text-meta font-normal text-muted-foreground">
+            {gt`about ${{ time: duration(total) }} in all`}
+          </span>
+        ) : null}
+      </h2>
+      <ul className="flex min-w-0 flex-col divide-y divide-border">
+        {steps.map((step) => {
+          const minutes = wholeMinutes(step);
+          return (
+            <li key={step.id} className="flex min-w-0 list-none items-center gap-2 py-1">
+              {step.target.kind === "none" ? (
+                <p className="min-w-0 flex-1 py-1 text-body text-pretty wrap-anywhere text-foreground">
+                  {step.say}
+                </p>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => onOpen(step)}
+                  className="-mx-1.5 min-w-0 flex-1 rounded-md px-1.5 py-1 text-start text-body text-pretty wrap-anywhere text-foreground hover:bg-accent/50 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset focus-visible:outline-none pointer-coarse:min-h-11"
+                >
+                  {step.say}
+                </button>
+              )}
+              {minutes === null ? null : (
+                <span className="shrink-0 text-meta text-muted-foreground tabular-nums">
+                  {gt`${{ minutes }} min`}
+                </span>
+              )}
+              <Button
+                size="xs"
+                variant="ghost-muted"
+                className="shrink-0"
+                aria-label={
+                  step.target.kind === "none"
+                    ? gt`Done: ${{ title: step.say }}`
+                    : gt`Not today: ${{ title: step.say }}`
+                }
+                onClick={() =>
+                  putOff(
+                    step,
+                    step.target.kind === "none" ? gt`Marked done` : gt`Hidden until tomorrow`,
+                  )
+                }
+              >
+                {step.target.kind === "none" ? <T>Done</T> : <T>Not today</T>}
+              </Button>
+            </li>
+          );
+        })}
+      </ul>
+    </section>
+  );
+}
+
+export function DoNext({ steps, onOpen, later }: DoNextProps) {
+  const gt = useGT();
+  const putOff = usePutOff(later);
+  const [first, ...rest] = steps.slice(0, SHOWN_STEPS);
+  if (!first) return null;
+  const minutes = wholeMinutes(first);
   return (
     <section aria-label={gt`Do this next`} className="flex min-w-0 flex-col gap-3">
       <div className="flex min-w-0 flex-col gap-1.5">
@@ -97,7 +171,7 @@ export function DoNext({
           variant="ghost-muted"
           onClick={() => putOff(first, gt`Hidden until tomorrow`)}
         >
-          <T>Later</T>
+          <T>Not today</T>
         </Button>
       </div>
       {rest.length ? (

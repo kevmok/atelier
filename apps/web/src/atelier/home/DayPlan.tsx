@@ -204,7 +204,7 @@ function Tools({ card, plan, save, day, publish, fixtures }: Controls & { card: 
           <T>Optional</T>
         </span>
       ) : null}
-      {day.pending.has(id) && !waits.length && !label ? (
+      {day.pending.has(id) && !day.held.has(id) && !waits.length && !label ? (
         <span>
           <T>Waiting for an update</T>
         </span>

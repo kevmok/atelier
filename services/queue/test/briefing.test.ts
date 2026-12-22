@@ -102,6 +102,32 @@ test("a guide and meeting advice are saved whole, and only a new guide moves gui
   assert.equal(cleared.guideAt, next.at);
 });
 
+test("a build idea is saved whole, and only a new one moves buildAt", (t) => {
+  const db = openDb(":memory:");
+  t.after(() => db.close());
+  let clock = Date.parse("2030-01-08T07:00:00Z");
+  const store = createStore({ db, now: () => clock });
+  const build = [
+    {
+      id: "seed-map",
+      title: "Draw the seed map",
+      why: "Every bin question comes back to it.",
+      first: "List the ten bins people ask about.",
+      minutes: 90,
+      thread: "sample-seeds",
+      url: "https://example.com/notes/map",
+      brief: "Help me draw the seed map.",
+    },
+    { id: "swap-talk", title: "Write the swap talk", why: "It opens the season." },
+  ];
+  const first = store.patchBriefing({ build });
+  assert.deepEqual(first.build, build);
+  assert.equal(first.buildAt, new Date(clock).toISOString());
+  clock += 60000;
+  assert.equal(store.patchBriefing({ guide: [step] }).buildAt, first.buildAt);
+  assert.deepEqual(store.patchBriefing({ build: [] }).build, []);
+});
+
 test("the local brief survives reopening SQLite and stays separate from Desk settings", (t) => {
   const dir = mkdtempSync(join(tmpdir(), "atelier-brief-"));
   const file = join(dir, "queue.db");
@@ -133,6 +159,7 @@ test("invalid and oversized sections cannot partially overwrite the brief or not
     },
   });
   const before = store.patchBriefing({ outcomes: [outcome], waiting: [wait] });
+  const idea = { id: "map", title: "Draw the seed map", why: "Every bin question needs it." };
   const huge = { ...meeting, talkingPoints: Array(20).fill("x".repeat(1000)) };
   for (const patch of [
     null,
@@ -153,6 +180,14 @@ test("invalid and oversized sections cannot partially overwrite the brief or not
     { guide: [{ ...step, minutes: "5" }] },
     { guide: [{ ...step, remindAt: "09:30" }] },
     { guide: [{ ...step, done: true }] },
+    { buildAt: wait.since },
+    { build: null },
+    { build: [idea, { ...idea, id: "b" }, { ...idea, id: "c" }, { ...idea, id: "d" }] },
+    { build: [idea, idea] },
+    { build: [{ id: "map", title: "Draw the seed map" }] },
+    { build: [{ ...idea, minutes: 0 }] },
+    { build: [{ ...idea, url: "http://example.com" }] },
+    { build: [{ ...idea, done: true }] },
     { signals: [{ card: "a", state: "done" }] },
     {
       signals: [

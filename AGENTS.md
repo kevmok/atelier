@@ -35,7 +35,7 @@ Show the choices, the destination, and the next actions. With their confirmation
 ## Connect and test
 
 1. Run `node atelier.mjs plan`. Explain the local Docker services, the personal build, and the window reload. Check whether they already have a custom frontend and record its folder with them. Save drafts before any active rebuild.
-2. With their go-ahead, run `node atelier.mjs start` and `node atelier.mjs status`. Expect a healthy queue, MCP connection, and 10 tools. If a port is in use, offer different ports. Leave other services running.
+2. With their go-ahead, run `node atelier.mjs start` and `node atelier.mjs status`. Expect a healthy queue, MCP connection, and 12 tools. If a port is in use, offer different ports. Leave other services running.
 3. Check existing MCP entries. With approval, use T3's `t3_mcp_server_update` tool to add the HTTP server `atelier-portable` at the exact URL printed by `plan`. Use the intended project or scope. If the tool is absent, use the T3 UI. Never edit T3 settings files, repoint another server, or substitute a different queue. Verify with a read-only `list_decisions` call.
 4. Run `node atelier.mjs build`. If a check fails, keep the current frontend. On success, show the printed folder and explain **View → Use Custom Frontend…**. The user chooses whether to trust it. **View → Restore Bundled Frontend** restores the default. A previous custom frontend can be reselected by folder.
 5. Help them try one enabled workflow. Run `node atelier.mjs prompt <workflow>` in this repo. Let them review the prompt before using it in their project. If there are no selected workflows, suggest capturing one manual task.

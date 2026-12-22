@@ -6,7 +6,14 @@
 import { profile } from "../profile";
 import { T, useGT, useMessages } from "gt-react";
 import { ChevronDownIcon } from "lucide-react";
-import { useEffect, useEffectEvent, useRef, useState, type ReactNode } from "react";
+import {
+  useEffect,
+  useEffectEvent,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type ReactNode,
+} from "react";
 
 import { Button } from "~/components/ui/button";
 import type { SpacesWorld } from "../spaces/world";
@@ -29,7 +36,11 @@ import type { useSweep } from "./useSweep";
 import { PlanContext, useDayPlan } from "./DayPlan";
 import { useMeetingVisibility } from "./MeetingPrep";
 import { leadMeeting, meetingKey } from "./meetingPrep.logic";
-import { DoNext, SHOWN_STEPS, useLater } from "./DoNext";
+import { BuildToday, useBuildToday, type BuildStart } from "./BuildToday";
+import { DoNext, QuickOnes, SHOWN_STEPS, useLater } from "./DoNext";
+import { lastPlace, savePlace, saveScroll } from "./homePlace";
+import { Promises } from "./Promises";
+import type { QueueCardActions } from "../queue/QueueCard";
 import { nextSteps, openSteps, type NextStep } from "./doNext.logic";
 import { useHomeTips } from "./tips";
 import { usePrompt, ViewHint, type HomeDialog } from "./Guidance";
@@ -686,6 +697,8 @@ export function HomeView({
   askBox,
   agents,
   closed,
+  buildStart,
+  onAnswerPromise,
 }: {
   world?: SpacesWorld;
   sweep?: ReturnType<typeof useSweep>;
@@ -706,6 +719,9 @@ export function HomeView({
   agents?: ReactNode;
   /** What agents closed lately, after the day's cards. */
   closed?: ReactNode;
+  /** Where the day's build starts. Without it Home leads with what to do next. */
+  buildStart?: BuildStart;
+  onAnswerPromise?: QueueCardActions["answerPromise"];
 }) {
   const gt = useGT();
   const scrollRef = useRef<HTMLDivElement>(null);
@@ -726,7 +742,10 @@ export function HomeView({
     sweep?.brief,
     hiddenMeetings,
   );
-  const [view, setView] = useState<View>(world && !target ? "needs" : "all");
+  // Sample cards and a link to one card start fresh.
+  const remembers = !!world && !world.fixtures;
+  const [back] = useState(() => (remembers && !target ? lastPlace(day.today) : null));
+  const [view, setView] = useState<View>(back?.view ?? (world && !target ? "needs" : "all"));
   const offline = connection === "offline";
   const stale = !world?.fixtures && connection === "online" && sweepOverdue(lastChecked, now);
   const missingBrief =
@@ -742,7 +761,9 @@ export function HomeView({
   const evening = world && !loading && !incomplete && isEvening(now);
   const later = useLater(world?.fixtures ?? true, day.today);
   const steps = world && !loading ? nextSteps(items, day, now, later.ids) : [];
-  const shownSteps = steps.slice(0, SHOWN_STEPS);
+  const build = useBuildToday({ items, day, now, sample: world?.fixtures ?? true });
+  const building = world && !loading && buildStart ? build : null;
+  const shownSteps = building ? steps : steps.slice(0, SHOWN_STEPS);
   // Home's own suggestion must not bring back a card put off until tomorrow.
   const putOff = new Set(
     openSteps(items, day).flatMap((step) =>
@@ -771,7 +792,9 @@ export function HomeView({
   const [expanded, setExpanded] = useState<ReadonlySet<string>>(() => new Set());
   const [reveal, setReveal] = useState(target);
   const destination = related.find((g) => g.items.some((item) => item.key === reveal));
-  const [limit, setLimit] = useState<TimeLimit>(null);
+  const [limit, setLimit] = useState<TimeLimit>(back?.limit ?? null);
+  // Unset, or once the open card is done, the first thing due today is open. Null is closed by hand.
+  const [openRow, setOpenRow] = useState<string | null | undefined>(back?.openRow);
   const wholeDay = world && view === "needs" ? dayList(filtered, day, now, limit) : null;
   const shownGroups =
     wholeDay?.sections ??
@@ -797,7 +820,11 @@ export function HomeView({
     setFilter("all");
     scrollRef.current?.scrollTo({ top: 0 });
   }
-  const showNeeds = useEffectEvent(() => changeView("needs"));
+  const showNeeds = useEffectEvent(() => {
+    changeView("needs");
+    setLimit(null);
+    setOpenRow(undefined);
+  });
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- navigating to /home again keeps the mounted view and its filters
   useEffect(() => {
     const open = () => showNeeds();
@@ -852,15 +879,33 @@ export function HomeView({
 
   const shownKeys = shownGroups.flatMap((group) => group.items.map((item) => item.key));
 
-  // Unset, or once the open card is done, the first thing due today is open. Null is closed by hand.
-  const [openRow, setOpenRow] = useState<string | null>();
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- keeps the place outside React, so it is still there after Home unmounts
+  useEffect(() => {
+    // A link to one card shows all cards for that visit. It is not where the user was.
+    if (!remembers || target) return;
+    savePlace({
+      date: day.today,
+      view,
+      limit,
+      openRow,
+      top: scrollRef.current?.scrollTop ?? 0,
+    });
+  }, [remembers, target, day.today, view, limit, openRow]);
+  const returnTo = back?.top ?? 0;
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- scrolls back once, before paint, when the cards are there to scroll to
+  useLayoutEffect(() => {
+    if (!loading && returnTo > 0) scrollRef.current?.scrollTo({ top: returnTo });
+  }, [loading, returnTo]);
   const firstToday = wholeDay?.sections.find((section) => section.id === "today")?.items[0]?.key;
   const openKey =
     openRow === null
       ? null
       : openRow !== undefined && shownKeys.includes(openRow)
         ? openRow
-        : (firstToday ?? null);
+        : // With a piece of work leading the page, a card opens when the user picks it.
+          building
+          ? null
+          : (firstToday ?? null);
 
   // The index marks the selected card while it is on screen, else the card at the top of the view.
   const inView = useCardsInView();
@@ -934,11 +979,30 @@ export function HomeView({
     shownSteps.some(({ target: next }) => next.kind === "meeting" && next.event === lead)
       ? undefined
       : lead;
+  const leads = !!building && !!buildStart && view === "needs";
+  const ShownSteps = building ? QuickOnes : DoNext;
+  const stepList = shownSteps.length ? (
+    <ShownSteps
+      steps={shownSteps}
+      onOpen={openStep}
+      later={{
+        ...later,
+        add: (id) => {
+          seen("step.later");
+          later.add(id);
+        },
+      }}
+    />
+  ) : null;
+  const promises = items.filter((item) => day.asked.has(item.key));
   return (
     <div
       ref={scrollRef}
       className="@container relative flex min-h-0 flex-1 scroll-pt-8 scroll-pb-44 flex-col overflow-y-auto scrollbar-gutter-both"
       data-home-scroll
+      onScroll={(event) => {
+        if (remembers && !target && !loading) saveScroll(event.currentTarget.scrollTop);
+      }}
       onFocus={(event) => {
         // A card's menu is portalled out of Home; focus moving into it keeps the card selected.
         if (!event.currentTarget.contains(event.target)) return;
@@ -965,19 +1029,7 @@ export function HomeView({
               <Greeting />
               <Summary
                 next={
-                  shownSteps.length ? (
-                    <DoNext
-                      steps={shownSteps}
-                      onOpen={openStep}
-                      later={{
-                        ...later,
-                        add: (id) => {
-                          seen("step.later");
-                          later.add(id);
-                        },
-                      }}
-                    />
-                  ) : null
+                  stepList && leads ? <div className="hidden @5xl:block">{stepList}</div> : stepList
                 }
                 evening={
                   evening && !currentPrompt ? <EveningSummary day={day} jump={jump} /> : null
@@ -1084,6 +1136,24 @@ export function HomeView({
             aria-label={world ? labels[view] : gt`Needs you`}
             className="flex min-w-0 flex-col gap-2 @5xl:col-span-7 @5xl:gap-3"
           >
+            {leads ? (
+              <BuildToday
+                build={building}
+                day={day}
+                now={now}
+                start={buildStart}
+                seen={(name, id) => seen(name, { detail: id })}
+                onOpenCard={(id) => {
+                  const item = items.find((entry) => entry.key === id);
+                  if (item) openCard(item);
+                }}
+              />
+            ) : null}
+            {/* In a narrow window the columns stack, and the build still comes first. */}
+            {leads && stepList ? <div className="@5xl:hidden">{stepList}</div> : null}
+            {onAnswerPromise && view === "needs" ? (
+              <Promises items={promises} onAnswer={onAnswerPromise} />
+            ) : null}
             {world ? (
               <div className="flex min-w-0 flex-col gap-1">
                 <nav

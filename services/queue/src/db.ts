@@ -133,6 +133,20 @@ CREATE TABLE IF NOT EXISTS usage_log (
 );
 CREATE INDEX IF NOT EXISTS usage_log_at ON usage_log(at);
 
+-- What the user changed on a card by saying so or with one click, with the values before (POST /card-changes).
+CREATE TABLE IF NOT EXISTS card_changes (
+  id         INTEGER PRIMARY KEY AUTOINCREMENT,
+  card_id    TEXT NOT NULL,
+  title      TEXT NOT NULL,
+  what       TEXT NOT NULL,
+  said       TEXT,             -- the user's words; null = clicked on Home
+  before     TEXT NOT NULL,    -- JSON: the changed fields as they were
+  after      TEXT NOT NULL,    -- JSON: the same fields as set
+  created_at TEXT NOT NULL,
+  undone_at  TEXT
+);
+CREATE INDEX IF NOT EXISTS card_changes_created ON card_changes(created_at);
+
 -- One Home snapshot per local queue. Desk settings remain independent.
 CREATE TABLE IF NOT EXISTS home_briefing (
   id   INTEGER PRIMARY KEY CHECK (id = 1),
@@ -164,6 +178,10 @@ const ADDITIVE_COLUMNS: [table: string, column: string, decl: string][] = [
   ["cards", "user_draft_base", "TEXT"],
   // The Slack message or conversation the draft is written for.
   ["cards", "send_to", "TEXT"],
+  // When the user said "not now". The card stays open, out of the way, until they take it up again.
+  ["cards", "held_at", "TEXT"],
+  // 'asked' = an agent thinks the user promised this and waits for their yes; 'agreed' = they said yes.
+  ["cards", "confirm", "TEXT"],
   // One emoji shown before the Space name; null = none.
   ["spaces", "emoji", "TEXT"],
   // Sidebar group: 'work', 'personal' or null (checked in store.ts, not by SQLite).

@@ -32,11 +32,13 @@ export function isFresh(
 
 /** The items still worth doing: the card is open, the call has not ended, nobody else has it. */
 export function openSteps(items: readonly HomeCardItem[], day: Day): readonly NextStep[] {
-  // Handed to a person or an agent after the advice was written.
+  // Put on hold, or handed to a person or an agent, after the advice was written.
   const passedOn = (key: string) =>
-    day.pending.has(key) &&
-    !day.needs.has(key) &&
-    (day.handoffs.get(key) === "running" || day.people.some((w) => w.id === key));
+    day.held.has(key) ||
+    day.asked.has(key) ||
+    (day.pending.has(key) &&
+      !day.needs.has(key) &&
+      (day.handoffs.get(key) === "running" || day.people.some((w) => w.id === key)));
   return (day.sweep.guide ?? []).flatMap((entry): NextStep[] => {
     const event = day.meetings.find((m) => m.url !== undefined && m.url === entry.meeting);
     if (entry.meeting !== undefined && !event) return [];
