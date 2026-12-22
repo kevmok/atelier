@@ -25,6 +25,8 @@ export interface QueueTransport {
   readonly snooze: (id: string, until: string) => Promise<QueueCard>;
   readonly dismiss: (id: string, reason: DismissReason, note: string | null) => Promise<QueueCard>;
   readonly reopen: (id: string) => Promise<QueueCard>;
+  /** A date (YYYY-MM-DD) or null for none. */
+  readonly due: (id: string, deadline: string | null) => Promise<QueueCard>;
   readonly logReply: (id: string, entry: ReplyLogEntry) => Promise<void>;
 }
 
@@ -71,9 +73,13 @@ export async function request(
   return body;
 }
 
-async function cardWrite(path: string, body: unknown): Promise<QueueCard> {
+async function cardWrite(
+  path: string,
+  body: unknown,
+  method: "POST" | "PATCH" = "POST",
+): Promise<QueueCard> {
   const card = parseQueueCard(
-    ((await request(path, { method: "POST", body })) as { card?: unknown } | null)?.card,
+    ((await request(path, { method, body })) as { card?: unknown } | null)?.card,
   );
   if (card === null) {
     throw new QueueRequestError({
@@ -107,6 +113,7 @@ export const queueApi: QueueTransport = {
   dismiss: (id, reason, note) =>
     cardWrite(cardPath(id, "dismiss"), note ? { reason, note } : { reason }),
   reopen: (id) => cardWrite(cardPath(id, "reopen"), {}),
+  due: (id, deadline) => cardWrite(`/cards/${encodeURIComponent(id)}`, { deadline }, "PATCH"),
   logReply: async (id, entry) => {
     await request(cardPath(id, "reply-log"), { method: "POST", body: entry });
   },

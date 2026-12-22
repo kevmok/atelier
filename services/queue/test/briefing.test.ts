@@ -203,3 +203,15 @@ test("invalid and oversized sections cannot partially overwrite the brief or not
   assert.deepEqual(store.getBriefing(), before);
   assert.equal(events, 1);
 });
+
+test("card times are saved by card, and a time that is not whole minutes is refused", (t) => {
+  const db = openDb(":memory:");
+  t.after(() => db.close());
+  const store = createStore({ db, now: () => Date.parse("2030-01-08T07:00:00Z") });
+  assert.deepEqual(store.patchBriefing({ minutes: { a: 15, b: 480 } }).minutes, { a: 15, b: 480 });
+  assert.deepEqual(store.patchBriefing({ meetings: [] }).minutes, { a: 15, b: 480 });
+  for (const minutes of [{ a: 0 }, { a: 7.5 }, { a: 481 }, { a: "15" }, null, [15]]) {
+    assert.throws(() => store.patchBriefing({ minutes }), HttpError);
+  }
+  assert.deepEqual(store.patchBriefing({ minutes: {} }).minutes, {});
+});

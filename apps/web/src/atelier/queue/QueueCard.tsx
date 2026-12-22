@@ -2,6 +2,7 @@ import { profile } from "../profile";
 import { T, useGT, Var } from "gt-react";
 import {
   BotIcon,
+  CalendarIcon,
   CalendarCheckIcon,
   CheckIcon,
   CircleSlashIcon,
@@ -59,7 +60,7 @@ import { CardWorkMenu } from "../work/CardWorkMenu";
 import { agentVerb, type AgentVerb } from "./card.logic";
 import { firstSlackLink, normalizeThreadId, sourceChipLinks, type SourceLink } from "./links.logic";
 import { DISMISS_REASONS, type DismissReason, type QueueCard, type QueueCardKind } from "./model";
-import { describeDeadline, type DeadlineInfo } from "./time.logic";
+import { centralDate, describeDeadline, type DeadlineInfo } from "./time.logic";
 
 export interface QueueThreadInfo {
   readonly title: string;
@@ -77,6 +78,8 @@ export interface QueueCardActions {
   readonly done: (card: QueueCard) => void;
   readonly snooze: (card: QueueCard, until: string) => void;
   readonly dismiss: (card: QueueCard, reason: DismissReason, note: string | null) => void;
+  /** A date (YYYY-MM-DD) or null for none. The card stays, so this only offers Undo. */
+  readonly due: (card: QueueCard, deadline: string | null) => void;
   readonly draftCopied: (card: QueueCard, text: string) => void;
   readonly instruct: (card: QueueCard, threadId: string, text: string) => Promise<CardActionResult>;
 }
@@ -134,7 +137,7 @@ function useDeadlineLabel() {
 }
 
 /** "due today 11:59pm" in the crumb; colored only when it is close or missed. */
-function DeadlinePart({ deadline }: { deadline: string }) {
+export function DeadlinePart({ deadline }: { deadline: string }) {
   const gt = useGT();
   const nowMinute = useNowMinute();
   const label = useDeadlineLabel();
@@ -176,7 +179,15 @@ const SOURCE_CLASS =
   "inline-flex max-w-64 items-center gap-1 rounded-sm text-sm [&_svg]:size-3.5 [&_svg]:shrink-0 [&_svg]:opacity-70";
 
 /** Where the card came from, as quiet text links. */
-function SourceLinks({ links, env }: { links: ReadonlyArray<SourceLink>; env: QueueCardEnv }) {
+export function SourceLinks({
+  links,
+  env,
+  className,
+}: {
+  links: ReadonlyArray<SourceLink>;
+  env: QueueCardEnv;
+  className?: string;
+}) {
   const gt = useGT();
   const text = (link: SourceLink) => {
     if (link.type === "t3") {
@@ -192,7 +203,7 @@ function SourceLinks({ links, env }: { links: ReadonlyArray<SourceLink>; env: Qu
   return (
     <ul
       aria-label={gt`Sources`}
-      className="flex flex-wrap items-center justify-end gap-x-4 gap-y-1"
+      className={cn("flex flex-wrap items-center gap-x-4 gap-y-1", className ?? "justify-end")}
     >
       {links.map((link) => {
         const label = text(link);
@@ -539,6 +550,63 @@ function DismissAction({
   );
 }
 
+/** Sets, moves or removes the card's date. */
+function DueTool({
+  deadline,
+  onDue,
+}: {
+  deadline: string | null;
+  onDue: (deadline: string | null) => void;
+}) {
+  const gt = useGT();
+  const [open, setOpen] = useState(false);
+  const [date, setDate] = useState("");
+  const today = centralDate(Date.parse(`${useNowMinute()}:00.000Z`));
+  const change = (next: string | null) => {
+    setOpen(false);
+    setDate("");
+    onDue(next);
+  };
+  return (
+    <Popover open={open} onOpenChange={setOpen}>
+      <PopoverTrigger className="inline-flex min-h-7 items-center pointer-coarse:min-h-11">
+        <CalendarIcon aria-hidden className="me-1 size-3.5 shrink-0" />
+        {deadline === null ? <T>Set due date</T> : <T>Change due date</T>}
+      </PopoverTrigger>
+      <PopoverPopup align="start" padding="compact" width="sm">
+        <form
+          className="flex flex-col gap-2"
+          onSubmit={(event) => {
+            event.preventDefault();
+            if (date >= today) change(date);
+          }}
+        >
+          <label className="text-sm">
+            <T>Due</T>
+            <Input
+              type="date"
+              min={today}
+              required
+              value={date}
+              onChange={(event) => setDate(event.currentTarget.value)}
+            />
+          </label>
+          <div className="flex flex-wrap items-center gap-2">
+            <Button type="submit" size="sm" disabled={date < today}>
+              {gt`Save`}
+            </Button>
+            {deadline !== null ? (
+              <Button type="button" size="sm" variant="ghost-muted" onClick={() => change(null)}>
+                <T>Remove date</T>
+              </Button>
+            ) : null}
+          </div>
+        </form>
+      </PopoverPopup>
+    </Popover>
+  );
+}
+
 /** How long a card takes to fold away after Done, Snooze or Dismiss. */
 const EXIT_MS = 200;
 
@@ -719,7 +787,10 @@ export function QueueCardView({
             state={<CrumbParts parts={crumbParts} since={card.created_at} />}
           />
           <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 empty:hidden">
-            <PlanTools card={card} />{" "}
+            <PlanTools card={card} />
+            <div className="text-xs text-muted-foreground">
+              <DueTool deadline={card.deadline} onDue={(date) => actions.due(card, date)} />
+            </div>
             {panel.type === "body" && compact && card.body ? (
               <button
                 type="button"

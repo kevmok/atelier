@@ -26,7 +26,7 @@ import type { useSweep } from "./home/useSweep";
 import { useLiveSweep } from "./home/LiveSweep";
 import { LiveNeedsYouCard, ShellNeedsYouCard } from "./LiveNeedsYouCard";
 import { selectLiveCardKeys, selectNeedsYou, type NeedsYouEntry } from "./needsYou.logic";
-import { NeedsYouCard, StatusIcon } from "./NeedsYouCard";
+import { CrumbState, NeedsYouCard, StatusIcon } from "./NeedsYouCard";
 import { queueApi } from "./queue/api";
 import {
   createMemoryTransport,
@@ -36,7 +36,14 @@ import {
 } from "./queue/fixtures";
 import { retryLiveQueue, useLiveQueueStore } from "./queue/liveQueue";
 import type { QueueCard } from "./queue/model";
-import { QueueCardView, QueueKindIcon } from "./queue/QueueCard";
+import { sourceChipLinks } from "./queue/links.logic";
+import {
+  QueueCardView,
+  QueueKindIcon,
+  SourceLinks,
+  type QueueCardActions,
+  type QueueCardEnv,
+} from "./queue/QueueCard";
 import { useQueueCardActions } from "./queue/QueueCardList";
 import { createQueueStore, visibleCards } from "./queue/store";
 import { useLiveQueueEnv } from "./queue/useLiveQueueEnv";
@@ -68,15 +75,31 @@ function threadItem(
     space: spaceForThread(entry.thread, spaces),
     icon: <StatusIcon status={entry.status} />,
     card,
+    ask: entry.ask?.text,
+    state: <CrumbState status={entry.status} />,
+    since: entry.since,
   };
 }
 
 /** A queue card on Home, grouped by its deadline. */
-function queueItem(card: QueueCard, spaces: ReadonlyArray<Space>, view: ReactNode): HomeCardItem {
+function queueItem(
+  card: QueueCard,
+  spaces: ReadonlyArray<Space>,
+  env: QueueCardEnv,
+  actions: QueueCardActions,
+): HomeCardItem {
+  const links = sourceChipLinks(card.source_links);
   return {
     ...queueRow(card, spaces),
     icon: <QueueKindIcon kind={card.kind} />,
-    card: view,
+    card: (
+      <QueueCardView card={card} env={env} actions={actions} anchorId={cardAnchorId(card.id)} />
+    ),
+    links: links.length ? <SourceLinks links={links} env={env} className="" /> : undefined,
+    triage: {
+      due: (date) => actions.due(card, date),
+      drop: () => actions.dismiss(card, "not_relevant", null),
+    },
   };
 }
 
@@ -129,18 +152,7 @@ function LiveHome({ target }: { target?: string | undefined }) {
                 ),
               );
             }),
-            ...queueCards.map((card) =>
-              queueItem(
-                card,
-                world.spaces,
-                <QueueCardView
-                  card={card}
-                  env={env}
-                  actions={queueActions}
-                  anchorId={cardAnchorId(card.id)}
-                />,
-              ),
-            ),
+            ...queueCards.map((card) => queueItem(card, world.spaces, env, queueActions)),
           ]}
           world={world}
           target={target}
@@ -236,7 +248,17 @@ function useSampleSweep(nowMs: number): ReturnType<typeof useSweep> {
     },
   ];
   return {
-    brief: { ...emptySweep, at: new Date(nowMs - 12 * 60_000).toISOString(), guide, meetings },
+    brief: {
+      ...emptySweep,
+      at: new Date(nowMs - 12 * 60_000).toISOString(),
+      guide,
+      meetings,
+      minutes: {
+        [QUEUE_FIXTURE_IDS.ask]: 5,
+        [QUEUE_FIXTURE_IDS.agent]: 120,
+        [QUEUE_FIXTURE_IDS.meeting]: 15,
+      },
+    },
     unavailable: false,
     publish: undefined,
   };
@@ -294,18 +316,7 @@ function FixtureHome() {
               />,
             );
           }),
-          ...queueCards.map((card) =>
-            queueItem(
-              card,
-              world.spaces,
-              <QueueCardView
-                card={card}
-                env={env}
-                actions={queueActions}
-                anchorId={cardAnchorId(card.id)}
-              />,
-            ),
-          ),
+          ...queueCards.map((card) => queueItem(card, world.spaces, env, queueActions)),
         ]}
         world={world}
         loading={false}

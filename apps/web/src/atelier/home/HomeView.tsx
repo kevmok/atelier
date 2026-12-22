@@ -41,9 +41,11 @@ import { formatRelativeTimeLabel } from "../../timestampFormat";
 import { cn } from "~/lib/utils";
 import { AgeLabel } from "../NeedsYouCard";
 import type { Space } from "../spaces/model";
-import { Glyph } from "../ui";
+import { CardFoldContext, Glyph } from "../ui";
 import { CaptureBox } from "../work/CaptureBox";
 import { useCardsInView } from "./cardsInView";
+import { dayList, type TimeLimit } from "./dayList.logic";
+import { DayRow, rowAnchorId, TimeFilter } from "./DayRow";
 import {
   homeFilterChips,
   matchesHomeFilter,
@@ -72,6 +74,16 @@ export interface HomeCardItem {
   /** The kind or status icon the index shows when the card has no Space emoji. */
   readonly icon: ReactNode;
   readonly card: ReactNode;
+  /** What the day's rows show besides: an agent's question, state and age, or a card's sources. */
+  readonly ask?: string | undefined;
+  readonly state?: ReactNode;
+  readonly since?: string | undefined;
+  readonly links?: ReactNode;
+  /** Picks a date for a card with none, or drops it. */
+  readonly triage?: {
+    readonly due: (date: string) => void;
+    readonly drop: () => void;
+  };
 }
 
 /** The two-column grid, shared by the page and the Ask box's band so their columns line up. */
@@ -85,11 +97,20 @@ const INDEX_LIMIT = 8;
 const highlightTimers = new WeakMap<HTMLElement, number>();
 
 /** Scrolls to a card, moves focus to it and rings it briefly, so the eye lands on it. */
-function revealCard(anchorId: string, atDraft = false) {
+function revealCard(
+  anchorId: string,
+  { atDraft = false, quiet = false }: { atDraft?: boolean; quiet?: boolean } = {},
+) {
   const card = document.getElementById(anchorId);
   if (card === null) return;
   const reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
   const behavior = reduce ? "auto" : "smooth";
+  if (quiet) {
+    // Opened where it was clicked, so the page moves only if the card does not fit.
+    card.focus({ preventScroll: true });
+    card.scrollIntoView({ behavior, block: "nearest" });
+    return;
+  }
   const draft = atDraft ? card.querySelector<HTMLElement>("[data-card-draft]") : null;
   if (draft) {
     // Focus opens the whole draft, so scroll once the card has its new height.
@@ -261,11 +282,13 @@ function HomeIndex({
   activeKey,
   expanded,
   onExpandedChange,
+  onSelect,
 }: {
   groups: readonly CardSection[];
   activeKey: string | null;
   expanded: boolean;
   onExpandedChange: (expanded: boolean) => void;
+  onSelect: (item: HomeCardItem) => void;
 }) {
   const gt = useGT();
   const groupLabel = useGroupLabel();
@@ -314,7 +337,7 @@ function HomeIndex({
                     ref={active ? activeRef : undefined}
                     type="button"
                     aria-current={active ? "true" : undefined}
-                    onClick={() => revealCard(item.anchorId)}
+                    onClick={() => onSelect(item)}
                     className={cn(
                       "group/index flex w-full items-center gap-3.5 rounded-xl px-1.5 py-1.5 text-start",
                       "transition-colors duration-150",
@@ -428,26 +451,48 @@ function FilterChips({
   );
 }
 
+/** How the whole day shows its cards: as rows, one of them open. */
+interface DayRows {
+  readonly day: Day;
+  readonly now: number;
+  readonly openKey: string | null;
+  readonly onOpen: (item: HomeCardItem) => void;
+  readonly onClose: (item: HomeCardItem) => void;
+  /** Agents at work or just finished, after the ones waiting on the user. */
+  readonly agents: ReactNode;
+}
+
 function CardList({
   sections,
   items,
   toggle,
   slotRef,
+  rows: dayRows,
 }: {
   sections: readonly CardSection[];
   items: readonly HomeCardItem[];
   toggle: (key: string) => void;
   slotRef: (node: HTMLElement | null) => (() => void) | undefined;
+  rows?: DayRows | undefined;
 }) {
   const gt = useGT();
   const groupLabel = useGroupLabel();
   // Keep all cards as keyed siblings. Changing views, dates or groups must preserve draft edits.
   const visible = new Set<string>();
   const rows: ReactNode[] = [];
+  // Agents come after today, with or without one that waits on the user.
+  const agentsAfter = dayRows
+    ? (sections.findLast(({ id }) => id === "today" || id === "agents")?.key ?? null)
+    : undefined;
+  const strip = <div key="agents">{dayRows?.agents}</div>;
+  if (agentsAfter === null) rows.push(strip);
   for (const section of sections) {
     const outcome = section.outcome;
     rows.push(
-      <h2 key={"heading:" + section.key} className="min-w-0 text-sm text-muted-foreground">
+      <h2
+        key={"heading:" + section.key}
+        className={cn("min-w-0 text-sm text-muted-foreground", dayRows && "not-first:mt-4")}
+      >
         {outcome ? (
           <button
             type="button"
@@ -472,24 +517,45 @@ function CardList({
           <span className="flex items-baseline gap-2">
             {groupLabel(section.id)}
             <span className="tabular-nums">{section.items.length}</span>
+            {dayRows && section.id === "none" ? (
+              <span className="ms-auto">
+                <T>When do you want to do it?</T>
+              </span>
+            ) : null}
           </span>
         )}
       </h2>,
     );
     for (const item of section.items) {
       visible.add(item.key);
-      rows.push(slot(item, false));
+      rows.push(slot(item, false, section.id === "none"));
     }
+    if (section.key === agentsAfter) rows.push(strip);
   }
   for (const item of items) if (!visible.has(item.key)) rows.push(slot(item, true));
-  function slot(item: HomeCardItem, hidden: boolean) {
+  function slot(item: HomeCardItem, hidden: boolean, undated = false) {
+    const folded = !!dayRows && dayRows.openKey !== item.key;
     return (
       <div key={"card:" + item.key} ref={slotRef} data-home-card={item.key} hidden={hidden}>
-        {item.card}
+        {dayRows && folded && !hidden ? (
+          <DayRow
+            item={item}
+            day={dayRows.day}
+            now={dayRows.now}
+            undated={undated}
+            onOpen={() => dayRows.onOpen(item)}
+          />
+        ) : null}
+        {/* Folded, not removed: a half-written reply or draft is still there when it opens again. */}
+        <div hidden={folded}>
+          <CardFoldContext value={dayRows && !folded ? () => dayRows.onClose(item) : null}>
+            {item.card}
+          </CardFoldContext>
+        </div>
       </div>
     );
   }
-  return <div className="flex min-w-0 flex-col gap-3">{rows}</div>;
+  return <div className={cn("flex min-w-0 flex-col", dayRows ? "gap-1" : "gap-3")}>{rows}</div>;
 }
 
 function ActiveSpaces({
@@ -676,7 +742,7 @@ export function HomeView({
     ),
   );
   const labels = {
-    needs: gt`Needs you`,
+    needs: gt`Your day`,
     focus: gt`Focus`,
     waiting: gt`Waiting`,
     all: gt`All cards`,
@@ -697,13 +763,17 @@ export function HomeView({
   const [expanded, setExpanded] = useState<ReadonlySet<string>>(() => new Set());
   const [reveal, setReveal] = useState(target);
   const destination = related.find((g) => g.items.some((item) => item.key === reveal));
-  const shownGroups = cardSections(
-    selected?.items ?? filtered,
-    day,
-    now,
-    selected ? [] : related,
-    destination ? new Set([...expanded, destination.key]) : expanded,
-  );
+  const [limit, setLimit] = useState<TimeLimit>(null);
+  const wholeDay = world && view === "needs" ? dayList(filtered, day, now, limit) : null;
+  const shownGroups =
+    wholeDay?.sections ??
+    cardSections(
+      selected?.items ?? filtered,
+      day,
+      now,
+      selected ? [] : related,
+      destination ? new Set([...expanded, destination.key]) : expanded,
+    );
   function toggleGroup(key: string) {
     const next = new Set(expanded);
     if (destination) next.add(destination.key);
@@ -729,27 +799,29 @@ export function HomeView({
     changeView("all");
     setFilter(`space:${id}`);
   }
-  function jump(item: HomeCardItem) {
-    setReveal(item.key);
-    setView("all");
-    setFilter("all");
-    requestAnimationFrame(() => revealCard(item.anchorId));
-  }
-  const [opening, setOpening] = useState<{ anchorId: string; draft: boolean } | null>(null);
+  const jump = (item: HomeCardItem) => show(item, {});
+  const [opening, setOpening] = useState<{
+    anchorId: string;
+    how: Parameters<typeof revealCard>[1];
+  } | null>(null);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- scrolls and moves focus once the opened card is on screen
   useEffect(() => {
     if (!opening) return;
-    const frame = requestAnimationFrame(() => revealCard(opening.anchorId, opening.draft));
+    const frame = requestAnimationFrame(() => revealCard(opening.anchorId, opening.how));
     return () => cancelAnimationFrame(frame);
   }, [opening]);
-  function openCard(item: HomeCardItem) {
+  function show(item: HomeCardItem, how: Parameters<typeof revealCard>[1]) {
     // A card already in the list opens where it is, so the view does not change underneath.
     if (!shownKeys.includes(item.key)) {
       setReveal(item.key);
       setView("all");
       setFilter("all");
     }
-    setOpening({ anchorId: item.anchorId, draft: !!item.queue && hasDraft(item.queue) });
+    setOpenRow(item.key);
+    setOpening({ anchorId: item.anchorId, how });
+  }
+  function openCard(item: HomeCardItem) {
+    show(item, { atDraft: !!item.queue && hasDraft(item.queue) });
   }
   const [lastTarget, setLastTarget] = useState(target);
   if (target !== lastTarget) {
@@ -769,6 +841,16 @@ export function HomeView({
   }, [anchor]);
 
   const shownKeys = shownGroups.flatMap((group) => group.items.map((item) => item.key));
+
+  // Unset, or once the open card is done, the first thing due today is open. Null is closed by hand.
+  const [openRow, setOpenRow] = useState<string | null>();
+  const firstToday = wholeDay?.sections.find((section) => section.id === "today")?.items[0]?.key;
+  const openKey =
+    openRow === null
+      ? null
+      : openRow !== undefined && shownKeys.includes(openRow)
+        ? openRow
+        : (firstToday ?? null);
 
   // The index marks the selected card while it is on screen, else the card at the top of the view.
   const inView = useCardsInView();
@@ -850,7 +932,10 @@ export function HomeView({
         // A card's menu is portalled out of Home; focus moving into it keeps the card selected.
         if (!event.currentTarget.contains(event.target)) return;
         const slot = event.target.closest<HTMLElement>("[data-home-card]");
-        setFocusedKey(slot?.dataset.homeCard ?? null);
+        const key = slot?.dataset.homeCard ?? null;
+        setFocusedKey(key);
+        // In use, so a new card arriving above it must not fold it.
+        if (key !== null && key === openKey) setOpenRow(key);
       }}
       onBlur={(event) => {
         const next = event.relatedTarget;
@@ -964,6 +1049,7 @@ export function HomeView({
                   activeKey={activeKey}
                   expanded={indexExpanded}
                   onExpandedChange={setIndexExpanded}
+                  onSelect={jump}
                 />
               </details>
               <ActiveSpaces
@@ -1003,7 +1089,7 @@ export function HomeView({
                 ) : null}
               </div>
             ) : null}
-            {agents}
+            {wholeDay && items.length > 0 ? null : agents}
             {items.length > 0 ? (
               <>
                 {world ? (
@@ -1026,6 +1112,7 @@ export function HomeView({
                         <T>Clear filters</T>
                       </Button>
                     ) : null}
+                    {wholeDay ? <TimeFilter limit={limit} onLimit={setLimit} /> : null}
                   </div>
                 ) : (
                   <FilterChips
@@ -1035,6 +1122,21 @@ export function HomeView({
                     onShortcuts={() => setHelpOpen(true)}
                   />
                 )}
+                {wholeDay?.hidden ? (
+                  <p
+                    role="status"
+                    className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-muted-foreground"
+                  >
+                    <span>
+                      {wholeDay.hidden === 1
+                        ? gt`1 more takes longer than you have.`
+                        : gt`${{ count: wholeDay.hidden }} more take longer than you have.`}
+                    </span>
+                    <Button size="sm" variant="ghost-muted" onClick={() => setLimit(null)}>
+                      <T>Show all</T>
+                    </Button>
+                  </p>
+                ) : null}
                 {candidates.length === 0 && !(view === "needs" && evening) ? (
                   <div className="flex flex-wrap items-center gap-3 text-sm text-muted-foreground">
                     {view === "focus"
@@ -1043,7 +1145,7 @@ export function HomeView({
                         ? gt`Use Wait for someone to set a follow-up date.`
                         : incomplete
                           ? gt`No decisions loaded in this view.`
-                          : gt`No decisions due. Other work is in All cards.`}
+                          : gt`Nothing open. What you are waiting on is in Waiting.`}
                     {view === "focus" && isEvening(now) ? (
                       <Button size="sm" variant="outline" onClick={() => setMode("plan")}>
                         <T>Plan my day</T>
@@ -1062,6 +1164,25 @@ export function HomeView({
                     sections={shownGroups}
                     toggle={toggleGroup}
                     slotRef={inView.slotRef}
+                    rows={
+                      wholeDay
+                        ? {
+                            day,
+                            now,
+                            openKey,
+                            agents,
+                            onOpen: (item) => show(item, { quiet: true }),
+                            onClose: (item) => {
+                              setOpenRow(null);
+                              requestAnimationFrame(() =>
+                                document
+                                  .getElementById(rowAnchorId(item))
+                                  ?.focus({ preventScroll: true }),
+                              );
+                            },
+                          }
+                        : undefined
+                    }
                   />
                 </PlanContext.Provider>
               </>

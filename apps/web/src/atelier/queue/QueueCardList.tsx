@@ -83,6 +83,35 @@ export function useQueueCardActions(
     });
   };
 
+  const due = async (card: QueueCard, deadline: string | null, undone = false) => {
+    let next: QueueCard;
+    try {
+      next = await transport.due(card.id, deadline);
+    } catch (cause) {
+      toastManager.add({
+        type: "error",
+        title: gt`Couldn't save the due date`,
+        description: describe(cause),
+      });
+      return;
+    }
+    applyCard(store, next);
+    if (undone) return;
+    const toastId = toastManager.add({
+      type: "success",
+      title: deadline === null ? gt`Due date removed` : gt`Due date saved`,
+      description: card.title,
+      timeout: 8000,
+      actionProps: {
+        children: gt`Undo`,
+        onClick: () => {
+          toastManager.close(toastId);
+          void due(card, card.deadline, true);
+        },
+      },
+    });
+  };
+
   // Learning-log writes help ranking but never block the user, so their failures stay quiet.
   const log = (card: QueueCard, entry: Parameters<QueueTransport["logReply"]>[1]) => {
     void transport.logReply(card.id, entry).catch(() => undefined);
@@ -94,6 +123,7 @@ export function useQueueCardActions(
       void remove(card, gt`Snoozed`, () => transport.snooze(card.id, until), "snooze"),
     dismiss: (card, reason, note) =>
       void remove(card, gt`Dismissed`, () => transport.dismiss(card.id, reason, note), "dismiss"),
+    due: (card, deadline) => void due(card, deadline),
     draftCopied: (card, text) => log(card, draftCopyLogEntry(card, text)),
     instruct: async (card, threadId, text) => {
       const sentAt = Date.now();

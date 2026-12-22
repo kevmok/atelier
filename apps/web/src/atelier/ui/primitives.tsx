@@ -3,8 +3,11 @@
 // block of src/index.css: atelier-display, status colors (attention, running, ok, idle; failed is
 // T3's error) and type steps text-meta 13px, text-body 15px, text-title 17px, text-display 44px.
 
-import { T } from "gt-react";
+import { T, useGT } from "gt-react";
+import { ChevronUpIcon } from "lucide-react";
 import {
+  createContext,
+  use,
   useState,
   type ButtonHTMLAttributes,
   type HTMLAttributes,
@@ -263,6 +266,23 @@ const CARD_ACTIONS_CLASS = cn(
   "has-data-popup-open:opacity-100 pointer-coarse:opacity-100",
 );
 
+/** Set by a list that shows its cards as rows until opened: closes the card back to its row. */
+export const CardFoldContext = createContext<(() => void) | null>(null);
+
+function FoldAction() {
+  const gt = useGT();
+  const fold = use(CardFoldContext);
+  if (fold === null) return null;
+  return (
+    <IconAction
+      label={gt`Close`}
+      icon={<ChevronUpIcon className="size-4" />}
+      className="-my-1"
+      onClick={fold}
+    />
+  );
+}
+
 /**
  * Card shell: a header band (glyph, title up to two lines, icon actions) over a body. Every
  * decision card, live or queued, on Home and on a Space, uses it. The article carries
@@ -310,6 +330,7 @@ export function CardShell({
           {title}
         </h3>
         {actions ? <div className={CARD_ACTIONS_CLASS}>{actions}</div> : null}
+        <FoldAction />
       </header>
       {children ? (
         <div

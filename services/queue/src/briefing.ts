@@ -32,6 +32,7 @@ export interface Briefing {
   guide?: GuideItem[];
   calendarUnavailable?: boolean;
   unavailable?: string[];
+  minutes?: Record<string, number>;
   signalsAt?: string;
   signals?: { card: string; state: "overdue" | "optional" | "waiting" }[];
   meetings: Meeting[];
@@ -129,6 +130,12 @@ function meeting(value: unknown): Meeting {
   return out;
 }
 
+function duration(value: unknown): number {
+  if (!Number.isInteger(value) || (value as number) < 1 || (value as number) > 480)
+    throw bad("minutes must be a whole number from 1 to 480");
+  return value as number;
+}
+
 function guide(value: unknown): GuideItem[] {
   const seen = new Set<string>();
   return list(value, "guide", 5, (entry) => {
@@ -149,12 +156,7 @@ function guide(value: unknown): GuideItem[] {
     if ("card" in o) out.card = reqString(o, "card", 300);
     if ("meeting" in o) out.meeting = link(o, "meeting");
     if ("how" in o) out.how = reqString(o, "how", 1000);
-    if ("minutes" in o) {
-      const { minutes } = o;
-      if (!Number.isInteger(minutes) || (minutes as number) < 1 || (minutes as number) > 480)
-        throw bad("minutes must be a whole number from 1 to 480");
-      out.minutes = minutes as number;
-    }
+    if ("minutes" in o) out.minutes = duration(o.minutes);
     if ("remindAt" in o) out.remindAt = timestamp(o, "remindAt");
     return out;
   });
@@ -166,6 +168,7 @@ function validate(body: unknown): Partial<Briefing> {
     "unavailable",
     "signals",
     "guide",
+    "minutes",
     "meetings",
     "outcomes",
     "replies",
@@ -193,6 +196,17 @@ function validate(body: unknown): Partial<Briefing> {
     patch.calendarUnavailable = o.calendarUnavailable;
   }
   if ("guide" in o) patch.guide = guide(o.guide);
+  if ("minutes" in o) {
+    if (o.minutes == null) throw bad("minutes must be an object");
+    const entries = Object.entries(asObject(o.minutes, "minutes"));
+    if (entries.length > 500) throw bad("minutes must have at most 500 cards");
+    patch.minutes = Object.fromEntries(
+      entries.map(([card, value]) => [
+        reqString({ "minutes card": card }, "minutes card", 300),
+        duration(value),
+      ]),
+    );
+  }
   if ("meetings" in o) patch.meetings = list(o.meetings, "meetings", 100, meeting);
   if ("outcomes" in o) {
     patch.outcomes = list(o.outcomes, "outcomes", 50, (value) => {

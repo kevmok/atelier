@@ -213,7 +213,14 @@ function EveningHome({ partial = false, target }: { partial?: boolean; target?: 
     return {
       ...testItem(id, <TestCard id={id} draft />),
       deadline,
-      queue: { ...sample, id, deadline, asked_twice: false, kind: "action" as const },
+      queue: {
+        ...sample,
+        id,
+        deadline,
+        asked_twice: false,
+        urgency: "normal" as const,
+        kind: "action" as const,
+      },
     };
   });
   return (
@@ -244,7 +251,7 @@ function EveningHome({ partial = false, target }: { partial?: boolean; target?: 
   );
 }
 
-it("keeps tomorrow out of Needs you and preserves drafts across folds and direct links", async () => {
+it("says today is done with work due tomorrow, and preserves drafts across folds and direct links", async () => {
   using _clock = vi.spyOn(minuteTick, "getSnapshot").mockReturnValue("2026-12-16T00:05");
   await page.viewport(1070, 900);
   await using screen = await render(<EveningHome />);

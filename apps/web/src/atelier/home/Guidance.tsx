@@ -30,7 +30,7 @@ export function ViewHint({
 }) {
   const gt = useGT();
   const descriptions = {
-    needs: gt`Start with decisions, replies and work due today.`,
+    needs: gt`Everything open, soonest first. Select one to finish it here.`,
     focus: gt`Choose up to three cards to work on today.`,
     waiting: gt`Track follow-ups and work you’ve handed to agents.`,
     all: gt`Use Show more to see related tasks. Filter by project or type.`,
@@ -71,7 +71,7 @@ export function Guide({
     {
       title: gt`Review what needs you`,
       text: gt`Use J and K to move between cards. Mark finished work done. Snooze a task for later or dismiss an irrelevant suggestion.`,
-      action: gt`Open Needs you`,
+      action: gt`Open Your day`,
       run: () => go("needs"),
     },
     {

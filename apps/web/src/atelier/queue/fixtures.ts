@@ -134,6 +134,7 @@ export function fixtureQueueCards(nowMs: number): ReadonlyArray<QueueCard> {
 export type QueueFixtureCall =
   | { readonly type: "resolve" | "reopen"; readonly id: string }
   | { readonly type: "snooze"; readonly id: string; readonly until: string }
+  | { readonly type: "due"; readonly id: string; readonly deadline: string | null }
   | {
       readonly type: "dismiss";
       readonly id: string;
@@ -172,6 +173,10 @@ export function createMemoryTransport(
     reopen: (id) => {
       onCall({ type: "reopen", id });
       return write(id, { status: "open", snoozed_until: null });
+    },
+    due: (id, deadline) => {
+      onCall({ type: "due", id, deadline });
+      return write(id, { deadline });
     },
     logReply: (id, entry) => {
       onCall({ type: "log", id, entry });

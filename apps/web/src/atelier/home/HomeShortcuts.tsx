@@ -72,9 +72,13 @@ export function useHomeShortcuts(scrollRef: RefObject<HTMLElement | null>) {
           return;
         }
         case "command": {
-          const control = card?.querySelector<HTMLElement>(
-            `[data-card-command="${action.command}"]`,
-          );
+          const selector = `[data-card-command="${action.command}"]`;
+          // A row's own card is folded beside it. Done needs no look at the card first.
+          const control =
+            card?.querySelector<HTMLElement>(selector) ??
+            (action.command === "done"
+              ? card?.closest("[data-home-card]")?.querySelector<HTMLElement>(selector)
+              : null);
           if (!control) return;
           event.preventDefault();
           control.click();

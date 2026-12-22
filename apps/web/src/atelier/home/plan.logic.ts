@@ -199,8 +199,9 @@ export function buildDay(
 export type Day = ReturnType<typeof buildDay>;
 export function inView(view: View, day: Day, key: string) {
   switch (view) {
+    // The whole day: all but what waits on someone else.
     case "needs":
-      return day.needs.has(key);
+      return day.needs.has(key) || !day.pending.has(key);
     case "focus":
       return day.pins.includes(key);
     case "waiting":
@@ -323,7 +324,12 @@ const priorityOrder = [
   "ask",
   "other",
 ] as const;
-function priority(item: HomeCardItem, day: Day, now: number): (typeof priorityOrder)[number] {
+/** Why a card matters now, strongest reason first. */
+export function priority(
+  item: HomeCardItem,
+  day: Day,
+  now: number,
+): (typeof priorityOrder)[number] {
   const status = day.handoffs.get(item.key);
   if (status === "blocked" || status === "review") return status;
   const group = deadlineGroup(item.deadline, now);

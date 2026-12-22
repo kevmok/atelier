@@ -488,7 +488,7 @@ export function buildServer(): McpServer {
       title: "Update the local Home briefing",
       description:
         "Use only after the user approves the update. Read get_home_brief first. Each supplied " +
-        "section replaces its full list. Omit sections to keep them, or send [] to clear one. " +
+        "section replaces its full list. Omit sections to keep them, or send [] ({} for minutes) to clear one. " +
         "Send at least one section or calendarUnavailable. The queue sets at. Only Home edits waiting.",
       inputSchema: z.strictObject({
         guide: z
@@ -496,6 +496,10 @@ export function buildServer(): McpServer {
           .max(5)
           .optional()
           .describe("What to do next, most important first. Home shows three"),
+        minutes: z
+          .record(card, z.number().int().min(1).max(480))
+          .optional()
+          .describe("How long each open card takes, by card key. Use 480 for a day or more"),
         meetings: z.array(meeting).max(100).optional(),
         outcomes: z.array(outcome).max(50).optional(),
         signals: z

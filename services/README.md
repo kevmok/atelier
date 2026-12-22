@@ -92,6 +92,7 @@ Read the brief with `get_home_brief` first. After the user approves the change, 
 | Section | Expected value |
 | --- | --- |
 | `guide` | Up to 5 things to do next, most important first. See [Do this next](#do-this-next). The queue sets `guideAt` when this list changes. |
+| `minutes` | How long each open card takes, as whole minutes from 1 to 480 by card ID: `{"card-1": 15}`. Home uses it for "I have 15 min". A card without a time always shows. |
 | `meetings` | Up to 100 entries with `title` and `start`. Optional fields are `end`, `talkingPoints`, `cardIds`, `space`, `url`, `prep`, `choice` and `background`. |
 | `outcomes` | Up to 50 entries with `title` and `cards`, a list of Home card keys. |
 | `signals` | Up to 500 entries. Each has a unique `card` ID and a `state` of `overdue`, `waiting` or `optional`. The queue sets `signalsAt` when this list changes. Home ignores a signal if its card changed later. |

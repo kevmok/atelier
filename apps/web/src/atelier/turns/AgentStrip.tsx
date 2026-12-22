@@ -29,7 +29,7 @@ export function AgentStripView({
   ];
   if (rows.length === 0) return null;
   return (
-    <ul aria-label={gt`Agents`} className="flex min-w-0 flex-col border-b border-border pb-2">
+    <ul aria-label={gt`Agents`} className="flex min-w-0 flex-col">
       {rows.map(({ row, turn }) => (
         <li key={row.key} className="flex min-h-9 list-none items-center gap-3">
           <button

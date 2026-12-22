@@ -156,7 +156,7 @@ export function StatusIcon({ status, className }: { status: AttentionStatus; cla
 }
 
 /** The crumb's state in words: "needs your ok", "asked a question", "failed". */
-function CrumbState({ status }: { status: AttentionStatus }) {
+export function CrumbState({ status }: { status: AttentionStatus }) {
   const gt = useGT();
   switch (threadCrumbState(status)) {
     case "needs-ok":

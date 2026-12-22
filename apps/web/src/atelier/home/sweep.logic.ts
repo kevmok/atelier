@@ -47,6 +47,7 @@ const Brief = Schema.Struct({
   at: Schema.String,
   guideAt: Schema.optional(Schema.String),
   guide: Schema.optional(Schema.Unknown),
+  minutes: Schema.optional(Schema.Unknown),
   calendarUnavailable: Schema.optional(Schema.Boolean),
   unavailable: Schema.optional(Schema.Array(Schema.String)),
   signalsAt: Schema.optional(Schema.String),
@@ -66,8 +67,10 @@ const Brief = Schema.Struct({
     Schema.Struct({ card: Schema.String, person: Schema.String, url: Schema.String }),
   ),
 });
-export type Sweep = Omit<typeof Brief.Type, "guide" | "meetings"> & {
+export type Sweep = Omit<typeof Brief.Type, "guide" | "minutes" | "meetings"> & {
   readonly guide?: readonly GuideItem[];
+  /** How long each card takes, by card ID. */
+  readonly minutes?: Readonly<Record<string, number>>;
   readonly meetings: readonly Meeting[];
 };
 export const emptySweep: Sweep = { at: "", meetings: [], outcomes: [], replies: [] };
@@ -100,6 +103,18 @@ function readGuide(raw: unknown): readonly GuideItem[] {
       return true;
     })
     .slice(0, GUIDE_LIMIT);
+}
+
+/** Whole minutes by card ID, leaving out anything that is not a real length of time. */
+function readMinutes(raw: unknown): Readonly<Record<string, number>> {
+  if (typeof raw !== "object" || raw === null || Array.isArray(raw)) return {};
+  return Object.fromEntries(
+    Object.entries(raw).flatMap(([card, minutes]: [string, unknown]) =>
+      typeof minutes === "number" && Number.isFinite(minutes) && minutes > 0
+        ? [[card, Math.max(1, Math.round(minutes))]]
+        : [],
+    ),
+  );
 }
 
 function readMeeting({ choice, background, ...meeting }: typeof RawMeeting.Type): Meeting {
@@ -149,10 +164,12 @@ export function readBrief(
     const b: unknown = typeof contents === "string" ? JSON.parse(contents) : contents;
     if (!isBrief(b) || !Number.isFinite(Date.parse(b.at))) return emptySweep;
     const guide = sections.outcomes ? readGuide(b.guide) : [];
+    const minutes = sections.triage ? readMinutes(b.minutes) : {};
     // Select explicitly so the queue's waiting list and disabled workflows never enter Home state.
     return {
       at: b.at,
       ...(guide.length ? { guide, guideAt: b.guideAt ?? b.at } : {}),
+      ...(Object.keys(minutes).length ? { minutes } : {}),
       ...(sections.triage && b.signals
         ? { signals: b.signals, signalsAt: b.signalsAt ?? b.at }
         : {}),
