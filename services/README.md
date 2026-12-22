@@ -36,15 +36,17 @@ The queue accepts browser requests from `t3code://app` and `t3code-dev://app`. C
 | `POST /cards` | Card fields | HTTP 201 for `created`, 200 for `updated` or `suppressed` and 422 for `rejected` |
 | `GET /cards/:id` | | `{card}` |
 | `PATCH /cards/:id` | Card fields or `add_source_links` | `{result, changed, card}`. Cards below the threshold return HTTP 422. |
-| `POST /cards/:id/resolve` | `{note?}` | `{changed, card}` |
+| `POST /cards/:id/resolve` | `{note?, evidence_at?}` | `{changed, card}`; an agent sends a `note`. A card the user reopened stays open for agents (`kept_open`, `reason`) until `evidence_at` is later than its `reopened_at` |
 | `POST /cards/:id/snooze` | `{until}` as an ISO timestamp or `YYYY-MM-DD` for the end of that local day | `{changed, card}` |
 | `POST /cards/:id/dismiss` | `{reason, note?}`. Choose `already_handled`, `stale`, `not_relevant` or `wrong_context`. | `{changed, card, dismissal_id}` |
-| `POST /cards/:id/reopen` | `{}` | Reopens a card and removes any dismissal |
+| `POST /cards/:id/reopen` | `{}` | Reopens a card and removes any dismissal; sets `reopened_at` when an agent had closed it |
+| `PUT /cards/:id/draft` | `{text, base?}` (`text: null` goes back to the agent's draft) | `{changed, card}`; the user's edit lives in `user_draft`, and posts and patches never change it |
 | `POST /cards/:id/reply-log` | `{action?, choice?, text?, meta?}`. Choose `sent`, `chose`, `edited`, `instructed` or `answered`. | `{entry}` |
 | `GET /dismissals` | `since` and `limit`. Defaults to the last 14 days. | `{since, dismissals}` |
 | `GET /weights` | | Current multipliers by kind and Space |
 | `POST /sweep-runs` | Sweep run | HTTP 201 with `{run, warnings?}` |
 | `GET /sweep-runs` | `limit` defaults to 20 and caps at 200 | `{runs}` sorted by most recent start time |
+| `POST /usage`, `GET /usage` | `{events: [{name, at?, card_id?, detail?, ms?}]}`; `?since=&limit=` (default 14 days) | what the user opens and clicks: names and ids only, text is refused. `GET` returns `counts` and the newest `events` |
 | `GET /pulse` | | `{generated_at, services, sweep, queue}` |
 | `GET /spaces`, `POST /spaces` | POST accepts `{id?, name, emoji?, section?, group_id?, lead_thread_id?, folders?, importance?}`. Importance ranges from 0 to 1. | `{spaces}` or `{space}`. The list includes `open_cards`. |
 | `GET /spaces/:id`, `PATCH /spaces/:id`, `DELETE /spaces/:id` | PATCH accepts the POST fields except `id`. Omit fields to keep them or use `null` to clear optional values. | GET includes `open_cards` and recent meetings. |

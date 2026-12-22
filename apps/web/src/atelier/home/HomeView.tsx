@@ -59,6 +59,7 @@ import { dayPart, readySummaryText, SHOW_NEEDS, type ActiveSpaceRow } from "./ho
 import { hasDraft } from "./cardMeta.logic";
 import { isInPopup } from "./homeKeys";
 import { useHomeRequest, type HomeRequest } from "./homeRequest";
+import { track } from "../usage";
 import { ShortcutsDialog, ShortcutsHint, useHomeShortcuts } from "./HomeShortcuts";
 
 /** One card on Home, with what the index, the groups and the filters need to know about it. */
@@ -684,6 +685,7 @@ export function HomeView({
   onOpenAllSpaces,
   askBox,
   agents,
+  closed,
 }: {
   world?: SpacesWorld;
   sweep?: ReturnType<typeof useSweep>;
@@ -702,11 +704,17 @@ export function HomeView({
   askBox: ReactNode;
   /** Agents at work or just finished, above the cards. */
   agents?: ReactNode;
+  /** What agents closed lately, after the day's cards. */
+  closed?: ReactNode;
 }) {
   const gt = useGT();
   const scrollRef = useRef<HTMLDivElement>(null);
   const nowMinute = useNowMinute();
   const now = Date.parse(`${nowMinute}:00.000Z`);
+
+  const seen = (...event: Parameters<typeof track>) => {
+    if (world && !world.fixtures) track(...event);
+  };
 
   const controls = useDayPlan(world?.fixtures ?? true);
   const [hiddenMeetings, setHiddenMeetings] = useMeetingVisibility(world?.fixtures ?? true);
@@ -783,6 +791,7 @@ export function HomeView({
     setExpanded(next);
   }
   function changeView(next: View) {
+    seen("view.open", { detail: next });
     setView(next);
     setReveal(undefined);
     setFilter("all");
@@ -811,6 +820,7 @@ export function HomeView({
     return () => cancelAnimationFrame(frame);
   }, [opening]);
   function show(item: HomeCardItem, how: Parameters<typeof revealCard>[1]) {
+    seen("card.open", { card: item.key });
     // A card already in the list opens where it is, so the view does not change underneath.
     if (!shownKeys.includes(item.key)) {
       setReveal(item.key);
@@ -880,6 +890,7 @@ export function HomeView({
     setDialog("prep");
   }
   function openStep({ target: next }: NextStep) {
+    seen("step.open", { detail: next.kind });
     if (next.kind === "card") openCard(next.item);
     else if (next.kind === "meeting") openPrep(meetingKey(next.event));
   }
@@ -955,7 +966,17 @@ export function HomeView({
               <Summary
                 next={
                   shownSteps.length ? (
-                    <DoNext steps={shownSteps} onOpen={openStep} later={later} />
+                    <DoNext
+                      steps={shownSteps}
+                      onOpen={openStep}
+                      later={{
+                        ...later,
+                        add: (id) => {
+                          seen("step.later");
+                          later.add(id);
+                        },
+                      }}
+                    />
                   ) : null
                 }
                 evening={
@@ -1112,7 +1133,15 @@ export function HomeView({
                         <T>Clear filters</T>
                       </Button>
                     ) : null}
-                    {wholeDay ? <TimeFilter limit={limit} onLimit={setLimit} /> : null}
+                    {wholeDay ? (
+                      <TimeFilter
+                        limit={limit}
+                        onLimit={(next) => {
+                          seen("time.pick", { detail: String(next ?? "all") });
+                          setLimit(next);
+                        }}
+                      />
+                    ) : null}
                   </div>
                 ) : (
                   <FilterChips
@@ -1173,6 +1202,7 @@ export function HomeView({
                             agents,
                             onOpen: (item) => show(item, { quiet: true }),
                             onClose: (item) => {
+                              seen("card.close", { card: item.key });
                               setOpenRow(null);
                               requestAnimationFrame(() =>
                                 document
@@ -1195,6 +1225,7 @@ export function HomeView({
             ) : evening ? null : (
               <CalmEmpty />
             )}
+            {wholeDay || view === "all" ? closed : null}
             {world ? (
               <div className="flex justify-end">
                 <ShortcutsHint onOpen={() => setHelpOpen(true)} />

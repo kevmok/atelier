@@ -83,6 +83,15 @@ export function parseDeadline(value: string): Deadline | null {
   return { kind: "instant", ms: localWallToUtc(+y, +mo, +d, +h, +mi, s ? +s : 0) };
 }
 
+/** Start of a "since" filter: the instant given, or 00:00 on a date in the configured zone. */
+export function sinceMs(value: string): number | null {
+  const d = parseDeadline(value);
+  if (!d) return null;
+  if (d.kind === "instant") return d.ms;
+  const [y, mo, day] = d.date.split("-").map(Number);
+  return localWallToUtc(y, mo, day, 0, 0);
+}
+
 /** Storage form: date-only stays as given, instants become ISO UTC. */
 export function normalizeDeadline(value: string): string | null {
   const d = parseDeadline(value);

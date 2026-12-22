@@ -34,15 +34,16 @@ import {
 } from "./rules.ts";
 import { createBriefing } from "./briefing.ts";
 import { createSettings } from "./settings.ts";
-import { createSweepLog } from "./sweeps.ts";
+import { createSweepLog, instant } from "./sweeps.ts";
+import { createUsageLog } from "./usage.ts";
 import {
   DAY_MS,
   localDayStartMs,
-  localWallToUtc,
   deadlineSortMs,
   isoNow,
   normalizeDeadline,
   parseDeadline,
+  sinceMs,
 } from "./time.ts";
 import {
   HttpError,
@@ -91,6 +92,11 @@ export interface Card {
   created_at: string;
   updated_at: string;
   resolved_at: string | null;
+  /** When the user reopened a card an agent had closed. Only newer evidence closes it again. */
+  reopened_at: string | null;
+  /** The user's edit of `draft`, and the draft it started from. Posts and patches leave both. */
+  user_draft: string | null;
+  user_draft_base: string | null;
 }
 
 export type RankedCard = Card & { score_parts?: ScoreParts };
@@ -367,6 +373,9 @@ function toCard(r: Row): Card {
     created_at: r.created_at as string,
     updated_at: r.updated_at as string,
     resolved_at: (r.resolved_at as string | null) ?? null,
+    reopened_at: (r.reopened_at as string | null) ?? null,
+    user_draft: (r.user_draft as string | null) ?? null,
+    user_draft_base: (r.user_draft_base as string | null) ?? null,
   };
 }
 
@@ -399,6 +408,9 @@ function cardParams(c: Card): Row {
     created_at: c.created_at,
     updated_at: c.updated_at,
     resolved_at: c.resolved_at,
+    reopened_at: c.reopened_at,
+    user_draft: c.user_draft,
+    user_draft_base: c.user_draft_base,
   };
 }
 
@@ -712,6 +724,9 @@ export function createStore(opts: StoreOptions) {
         created_at: isoNow(t),
         updated_at: isoNow(t),
         resolved_at: null,
+        reopened_at: null,
+        user_draft: null,
+        user_draft_base: null,
       };
       const next: Card = { ...base, ...stripUndefined(fields) };
       if (next.kind === "unsent_draft" && !next.action_kind) next.action_kind = "send";
@@ -829,12 +844,31 @@ export function createStore(opts: StoreOptions) {
     return next;
   }
 
-  function resolveCard(id: string, body: unknown): { changed: boolean; card: Card } {
+  /**
+   * An agent closes a card with a note, the user without one. A card the user reopened stays open
+   * for agents until they name evidence (`evidence_at`) from after that.
+   */
+  function resolveCard(
+    id: string,
+    body: unknown,
+  ): { changed: boolean; card: Card; kept_open?: true; reason?: string } {
     const o = asObject(body);
     const note = optString(o, "note", 2000) ?? null;
+    const evidence = instant(o, "evidence_at");
+    if (evidence !== undefined && evidence > now() + 60_000)
+      throw bad("evidence_at is in the future");
     return tx(() => {
       const card = requireCard(id);
       if (card.status === "resolved") return { changed: false, card };
+      if (note !== null && card.reopened_at !== null) {
+        if (evidence === undefined || evidence <= Date.parse(card.reopened_at))
+          return {
+            changed: false,
+            card,
+            kept_open: true as const,
+            reason: `the user reopened this card at ${card.reopened_at}: it is not done. Close it only with evidence from after that, and send its time as evidence_at`,
+          };
+      }
       const t = isoNow(now());
       return {
         changed: true,
@@ -912,14 +946,41 @@ export function createStore(opts: StoreOptions) {
           "DELETE FROM dismissals WHERE id = (SELECT MAX(id) FROM dismissals WHERE card_id = ?)",
         ).run(card.id);
       }
+      const overruled = card.status === "resolved" && card.resolution_note !== null;
       return {
         changed: true,
         card: setStatus(
           card,
-          { status: "open", resolved_at: null, snoozed_until: null, resolution_note: null },
+          {
+            status: "open",
+            resolved_at: null,
+            snoozed_until: null,
+            resolution_note: null,
+            ...(overruled ? { reopened_at: isoNow(now()) } : {}),
+          },
           "reopened",
         ),
       };
+    });
+  }
+
+  /**
+   * Keeps the user's edit of a draft: `{text, base}`, or `{text: null}` to go back to the agent's.
+   * `updated_at` stays, because nothing changed that an agent should check again.
+   */
+  function saveUserDraft(id: string, body: unknown): { changed: boolean; card: Card } {
+    const o = asObject(body);
+    const text = optString(o, "text");
+    if (text === undefined) throw bad("text is required (null goes back to the agent's draft)");
+    const base = text === null ? null : (optString(o, "base") ?? null);
+    return tx(() => {
+      const card = requireCard(id);
+      if (card.user_draft === text && card.user_draft_base === base)
+        return { changed: false, card };
+      const next: Card = { ...card, user_draft: text, user_draft_base: base };
+      updateCardStmt.run(cardParams(next));
+      emit("card.updated", { change: "user_draft", card: next });
+      return { changed: true, card: next };
     });
   }
 
@@ -1035,13 +1096,10 @@ export function createStore(opts: StoreOptions) {
   function listDismissals(q: { since?: string | null; limit?: number }) {
     let since = isoNow(now() - 14 * DAY_MS);
     if (q.since) {
-      const d = parseDeadline(q.since);
-      if (!d) throw bad("since must be YYYY-MM-DD (start of that local day) or an ISO datetime");
-      if (d.kind === "instant") since = isoNow(d.ms);
-      else {
-        const [y, m, day] = d.date.split("-").map(Number);
-        since = isoNow(localWallToUtc(y, m, day, 0, 0));
-      }
+      const from = sinceMs(q.since);
+      if (from === null)
+        throw bad("since must be YYYY-MM-DD (start of that local day) or an ISO datetime");
+      since = isoNow(from);
     }
     const limit = Math.min(Math.max(q.limit ?? 50, 1), 500);
     const rows = db
@@ -1341,6 +1399,7 @@ export function createStore(opts: StoreOptions) {
   }
 
   const sweeps = createSweepLog({ db, now, emit });
+  const usage = createUsageLog({ db, now });
   const settings = createSettings({ db, now, emit, tx });
   const briefing = createBriefing({ db, now, emit, tx });
 
@@ -1353,11 +1412,14 @@ export function createStore(opts: StoreOptions) {
     snoozeCard,
     dismissCard,
     reopenCard,
+    saveUserDraft,
     logReply,
     listDismissals,
     queueStats,
     logSweepRun: sweeps.logSweepRun,
     listSweepRuns: sweeps.listSweepRuns,
+    logUsage: usage.logUsage,
+    getUsage: usage.getUsage,
     getBriefing: briefing.getBriefing,
     patchBriefing: briefing.patchBriefing,
     getSettings: settings.getSettings,

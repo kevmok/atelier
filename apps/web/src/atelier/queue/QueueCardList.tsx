@@ -9,7 +9,9 @@ import { firstTip, useHandoffTip } from "../home/tips";
 import { formatMeetingDate } from "../spaces/meetings/meetings.logic";
 import { recordHandoff } from "../home/DayPlan";
 import { queueApi, QueueRequestError, type QueueTransport } from "./api";
+import { track } from "../usage";
 import { draftCopyLogEntry } from "./card.logic";
+import { editDraft, withDraftText } from "./draftEdits";
 import type { QueueCard } from "./model";
 import { QueueCardView, type QueueCardActions, type QueueCardEnv } from "./QueueCard";
 import { applyCard, setHidden, type QueueConnection, type QueueStore } from "./store";
@@ -33,7 +35,13 @@ export function useQueueCardActions(
         ? cause.message
         : String(cause);
 
+  // Sample cards share these actions, and what someone does with them says nothing.
+  const seen = (name: string, card: QueueCard, detail?: string) => {
+    if (transport === queueApi) track(name, { card: card.id, ...(detail ? { detail } : {}) });
+  };
+
   const undo = async (card: QueueCard) => {
+    seen("card.undo", card);
     try {
       applyCard(store, await transport.reopen(card.id));
     } catch (cause) {
@@ -112,19 +120,84 @@ export function useQueueCardActions(
     });
   };
 
+  const edit = (card: QueueCard, text: string, base: string | null) =>
+    editDraft(card, text, base, async (saved, from) => {
+      try {
+        applyCard(store, await transport.saveDraft(card.id, saved, from));
+        return true;
+      } catch (cause) {
+        // Refused: the card is gone, or the queue is older than this feature.
+        if (isQueueRequestError(cause) && cause.status !== null && cause.status < 500) return false;
+        throw cause;
+      }
+    });
+
+  const reopen = async (card: QueueCard) => {
+    seen("card.reopen", card);
+    try {
+      applyCard(store, await transport.reopen(card.id));
+    } catch (cause) {
+      toastManager.add({
+        type: "error",
+        title: gt`Couldn't reopen the card`,
+        description: describe(cause),
+      });
+      return;
+    }
+    toastManager.add({
+      type: "success",
+      title: gt`Back on your list`,
+      description: gt`It stays open until something new shows it's done.`,
+    });
+  };
+
   // Learning-log writes help ranking but never block the user, so their failures stay quiet.
   const log = (card: QueueCard, entry: Parameters<QueueTransport["logReply"]>[1]) => {
     void transport.logReply(card.id, entry).catch(() => undefined);
   };
 
   return {
-    done: (card) => void remove(card, gt`Marked done`, () => transport.resolve(card.id)),
-    snooze: (card, until) =>
-      void remove(card, gt`Snoozed`, () => transport.snooze(card.id, until), "snooze"),
-    dismiss: (card, reason, note) =>
-      void remove(card, gt`Dismissed`, () => transport.dismiss(card.id, reason, note), "dismiss"),
-    due: (card, deadline) => void due(card, deadline),
-    draftCopied: (card, text) => log(card, draftCopyLogEntry(card, text)),
+    done: (card) => {
+      seen("card.done", card);
+      void remove(card, gt`Marked done`, () => transport.resolve(card.id));
+    },
+    snooze: (card, until) => {
+      seen("card.snooze", card);
+      void remove(card, gt`Snoozed`, () => transport.snooze(card.id, until), "snooze");
+    },
+    dismiss: (card, reason, note) => {
+      seen("card.dismiss", card, reason);
+      void remove(card, gt`Dismissed`, () => transport.dismiss(card.id, reason, note), "dismiss");
+    },
+    due: (card, deadline) => {
+      seen("card.due", card, deadline === null ? "removed" : "set");
+      void due(card, deadline);
+    },
+    reopen: (card) => void reopen(card),
+    editDraft: edit,
+    resetDraft: (card) => {
+      const mine = withDraftText(card).draft ?? "";
+      const base = card.user_draft === null ? card.draft : card.user_draft_base;
+      seen("draft.reset", card);
+      edit(card, card.draft ?? "", card.draft);
+      const toastId = toastManager.add({
+        type: "success",
+        title: gt`Your edit is gone`,
+        description: card.title,
+        timeout: 8000,
+        actionProps: {
+          children: gt`Undo`,
+          onClick: () => {
+            toastManager.close(toastId);
+            edit(card, mine, base);
+          },
+        },
+      });
+    },
+    draftCopied: (card, text) => {
+      seen("draft.copy", card);
+      log(card, draftCopyLogEntry(card, text));
+    },
     instruct: async (card, threadId, text) => {
       const sentAt = Date.now();
       const result = await sendToThread(threadId, text);

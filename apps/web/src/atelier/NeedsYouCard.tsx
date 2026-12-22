@@ -84,6 +84,7 @@ import {
   type SentReceipt,
 } from "./receipts";
 import { CardShell, ClampedText, CodeBlock, Crumb, InsetPanel, PillButton } from "./ui";
+import { track } from "./usage";
 
 /** `error: null` means the send was interrupted and there is nothing to show. */
 export type CardActionResult =
@@ -622,6 +623,11 @@ export function NeedsYouCard({
     }));
   };
 
+  const recordSent = (sent: Omit<SentReceipt, "at">) => {
+    recordSentReceipt(receiptKey, sent);
+    if (!sample) track("agent." + sent.kind, { card: entry.key });
+  };
+
   const submitAnswers = async (
     target: CardQuestion,
     answers: SubmittedAnswers,
@@ -632,7 +638,7 @@ export function NeedsYouCard({
     const result = await actions.respondToUserInput(target, answers);
     setBusy(null);
     if (result.ok) {
-      recordSentReceipt(receiptKey, {
+      recordSent({
         signature: entry.signature,
         kind: "answer",
         requestId: target.input.requestId,
@@ -671,7 +677,7 @@ export function NeedsYouCard({
     const result = await actions.respondToApproval(target, decision);
     setBusy(null);
     if (result.ok) {
-      recordSentReceipt(receiptKey, {
+      recordSent({
         signature: entry.signature,
         kind: "approval",
         requestId,
@@ -709,7 +715,7 @@ export function NeedsYouCard({
     if (result.ok) {
       setReply("");
       closeReply();
-      recordSentReceipt(receiptKey, {
+      recordSent({
         signature: entry.signature,
         kind: "message",
         requestId: null,

@@ -27,13 +27,22 @@ export interface QueueTransport {
   readonly reopen: (id: string) => Promise<QueueCard>;
   /** A date (YYYY-MM-DD) or null for none. */
   readonly due: (id: string, deadline: string | null) => Promise<QueueCard>;
+  /** Keeps the user's edit of a draft and what it started from; null goes back to the agent's. */
+  readonly saveDraft: (id: string, text: string | null, base: string | null) => Promise<QueueCard>;
+  /** Cards agents closed lately, newest first. */
+  readonly closed: () => Promise<ReadonlyArray<QueueCard>>;
   readonly logReply: (id: string, entry: ReplyLogEntry) => Promise<void>;
 }
 
 /** One JSON call to the queue server. Spaces (../spaces/api.ts) share it. */
 export async function request(
   path: string,
-  init?: { method: "POST" | "PUT" | "PATCH" | "DELETE"; body: unknown },
+  init?: {
+    method: "POST" | "PUT" | "PATCH" | "DELETE";
+    body: unknown;
+    /** Finishes even when the window reloads meanwhile. For small bodies only. */
+    keepalive?: boolean;
+  },
 ): Promise<unknown> {
   if (profile.demo) {
     throw new QueueRequestError({
@@ -51,6 +60,7 @@ export async function request(
         ? {
             headers: { "content-type": "application/json" },
             body: JSON.stringify(init.body),
+            keepalive: init.keepalive === true,
           }
         : {}),
     });
@@ -76,11 +86,10 @@ export async function request(
 async function cardWrite(
   path: string,
   body: unknown,
-  method: "POST" | "PATCH" = "POST",
+  method: "POST" | "PATCH" | "PUT" = "POST",
 ): Promise<QueueCard> {
-  const card = parseQueueCard(
-    ((await request(path, { method, body })) as { card?: unknown } | null)?.card,
-  );
+  const init = { method, body, keepalive: method === "PUT" };
+  const card = parseQueueCard(((await request(path, init)) as { card?: unknown } | null)?.card);
   if (card === null) {
     throw new QueueRequestError({
       reachable: true,
@@ -93,8 +102,8 @@ async function cardWrite(
 
 const cardPath = (id: string, action: string) => `/cards/${encodeURIComponent(id)}/${action}`;
 
-export async function fetchOpenCards() {
-  const list = readCardList(await request("/cards?status=open"));
+async function fetchCards(query: string) {
+  const list = readCardList(await request(`/cards?${query}`));
   if (list === null) {
     throw new QueueRequestError({
       reachable: true,
@@ -105,6 +114,8 @@ export async function fetchOpenCards() {
   return list;
 }
 
+export const fetchOpenCards = () => fetchCards("status=open");
+
 export const queueEventsUrl = `${ATELIER_API}/events`;
 
 export const queueApi: QueueTransport = {
@@ -114,6 +125,11 @@ export const queueApi: QueueTransport = {
     cardWrite(cardPath(id, "dismiss"), note ? { reason, note } : { reason }),
   reopen: (id) => cardWrite(cardPath(id, "reopen"), {}),
   due: (id, deadline) => cardWrite(`/cards/${encodeURIComponent(id)}`, { deadline }, "PATCH"),
+  saveDraft: (id, text, base) => cardWrite(cardPath(id, "draft"), { text, base }, "PUT"),
+  closed: async () =>
+    (await fetchCards("status=resolved&limit=100")).cards.filter(
+      (card) => card.resolution_note !== null,
+    ),
   logReply: async (id, entry) => {
     await request(cardPath(id, "reply-log"), { method: "POST", body: entry });
   },

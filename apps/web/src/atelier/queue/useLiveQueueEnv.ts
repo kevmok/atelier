@@ -14,6 +14,7 @@ import { primaryServerConfigAtom } from "../../state/server";
 import { readEnvironmentScope } from "../../state/session";
 import { buildThreadRouteParams } from "../../threadRoutes";
 import { useThreadMessageSender } from "../LiveNeedsYouCard";
+import { track } from "../usage";
 import type { QueueCardEnv } from "./QueueCard";
 import type { SendToThread } from "./QueueCardList";
 
@@ -42,6 +43,7 @@ export function useLiveQueueEnv(): { env: QueueCardEnv; sendToThread: SendToThre
   const openThread = (threadId: string) => {
     const ref = refOf(threadId);
     if (ref === null) return;
+    track("thread.open");
     void navigate({ to: "/$environmentId/$threadId", params: buildThreadRouteParams(ref) });
   };
 
@@ -60,6 +62,7 @@ export function useLiveQueueEnv(): { env: QueueCardEnv; sendToThread: SendToThre
       },
       openThread,
       openLink: (link) => {
+        track("link.open", { detail: link.type });
         switch (link.open.via) {
           case "external":
             openInBrowser(link.open.url).catch((cause: unknown) =>

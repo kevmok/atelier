@@ -116,6 +116,11 @@ function buildRoutes(
     ],
     ["POST", r(`/cards/${ID}/reopen`), ({ params }) => [200, store.reopenCard(params[0])]],
     [
+      "PUT",
+      r(`/cards/${ID}/draft`),
+      ({ params, body }) => [200, store.saveUserDraft(params[0], body)],
+    ],
+    [
       "POST",
       r(`/cards/${ID}/reply-log`),
       ({ params, body }) => [201, { entry: store.logReply(params[0], body) }],
@@ -136,6 +141,15 @@ function buildRoutes(
       "GET",
       r("/sweep-runs"),
       ({ query }) => [200, store.listSweepRuns({ limit: intParam(query, "limit") })],
+    ],
+    ["POST", r("/usage"), ({ body }) => [201, store.logUsage(body)]],
+    [
+      "GET",
+      r("/usage"),
+      ({ query }) => [
+        200,
+        store.getUsage({ since: query.get("since"), limit: intParam(query, "limit") }),
+      ],
     ],
     ["GET", r("/pulse"), async () => [200, await pulse.get()]],
 

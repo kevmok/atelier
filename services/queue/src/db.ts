@@ -122,6 +122,17 @@ CREATE TABLE IF NOT EXISTS sweep_runs (
 );
 CREATE INDEX IF NOT EXISTS sweep_runs_started ON sweep_runs(started_at);
 
+-- What the user opened and clicked in Atelier (POST /usage). Names and card ids only, never text.
+CREATE TABLE IF NOT EXISTS usage_log (
+  id      INTEGER PRIMARY KEY AUTOINCREMENT,
+  at      TEXT NOT NULL,
+  name    TEXT NOT NULL,
+  card_id TEXT,
+  detail  TEXT,
+  ms      INTEGER
+);
+CREATE INDEX IF NOT EXISTS usage_log_at ON usage_log(at);
+
 -- One Home snapshot per local queue. Desk settings remain independent.
 CREATE TABLE IF NOT EXISTS home_briefing (
   id   INTEGER PRIMARY KEY CHECK (id = 1),
@@ -145,6 +156,12 @@ const ADDITIVE_COLUMNS: [table: string, column: string, decl: string][] = [
   // JSON array: own keys of replies merged in by the thread fallback. They find the card again
   // and suppress reposts while it is closed, but are not its identity. Also in card_keys.
   ["cards", "merged_keys", "TEXT NOT NULL DEFAULT '[]'"],
+  // When the user reopened a card that an agent had closed. Only newer evidence closes it again.
+  ["cards", "reopened_at", "TEXT"],
+  // The user's edit of the draft, and the draft it started from (a different one = an agent has
+  // written a newer draft since).
+  ["cards", "user_draft", "TEXT"],
+  ["cards", "user_draft_base", "TEXT"],
   // One emoji shown before the Space name; null = none.
   ["spaces", "emoji", "TEXT"],
   // Sidebar group: 'work', 'personal' or null (checked in store.ts, not by SQLite).

@@ -58,6 +58,7 @@ import {
 } from "../ui";
 import { CardWorkMenu } from "../work/CardWorkMenu";
 import { agentVerb, type AgentVerb } from "./card.logic";
+import { draftText, useDraftEdits } from "./draftEdits";
 import { firstSlackLink, normalizeThreadId, sourceChipLinks, type SourceLink } from "./links.logic";
 import { DISMISS_REASONS, type DismissReason, type QueueCard, type QueueCardKind } from "./model";
 import { centralDate, describeDeadline, type DeadlineInfo } from "./time.logic";
@@ -80,6 +81,12 @@ export interface QueueCardActions {
   readonly dismiss: (card: QueueCard, reason: DismissReason, note: string | null) => void;
   /** A date (YYYY-MM-DD) or null for none. The card stays, so this only offers Undo. */
   readonly due: (card: QueueCard, deadline: string | null) => void;
+  /** Puts a card an agent closed back on the list. */
+  readonly reopen: (card: QueueCard) => void;
+  /** Shows and saves the user's words. `base` is the agent's draft they started from. */
+  readonly editDraft: (card: QueueCard, text: string, base: string | null) => void;
+  /** Back to the agent's draft, with Undo. */
+  readonly resetDraft: (card: QueueCard) => void;
   readonly draftCopied: (card: QueueCard, text: string) => void;
   readonly instruct: (card: QueueCard, threadId: string, text: string) => Promise<CardActionResult>;
 }
@@ -238,6 +245,9 @@ export function SourceLinks({
   );
 }
 
+const TEXT_BUTTON_CLASS =
+  "min-h-7 rounded-sm underline decoration-border underline-offset-4 transition-colors hover:text-foreground hover:decoration-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset focus-visible:outline-none pointer-coarse:min-h-11";
+
 /** Lines of a draft shown before "More"; the field's `max-h-[3lh]` says the same in CSS. */
 const DRAFT_LINES = 3;
 
@@ -308,14 +318,14 @@ function DraftField({
 function DraftSection({
   card,
   slackLink,
-  onCopied,
+  actions,
   onOpenSlack,
   sources,
   trailing,
 }: {
   card: QueueCard;
   slackLink: SourceLink | null;
-  onCopied: (text: string) => void;
+  actions: QueueCardActions;
   onOpenSlack: (link: SourceLink) => void;
   /** Source links, at the row's end, where every card shows them. */
   sources: ReactNode;
@@ -323,7 +333,13 @@ function DraftSection({
   trailing: ReactNode;
 }) {
   const gt = useGT();
-  const [text, setText] = useState(card.draft ?? "");
+  const edit = useDraftEdits((edits) => edits[card.id]);
+  const text = draftText(card, edit);
+  const edited = text !== (card.draft ?? "");
+  const saved = card.user_draft === null ? card.draft : card.user_draft_base;
+  const base = edit === undefined ? saved : edit.base;
+  // An agent rewrote the draft after the user changed it. Theirs stays until they choose.
+  const newer = edited && base !== card.draft;
   const [copyFailed, setCopyFailed] = useState(false);
   const [loggedText, setLoggedText] = useState<string | null>(null);
   const { copyToClipboard, isCopied } = useCopyToClipboard<string>({
@@ -331,11 +347,10 @@ function DraftSection({
       setCopyFailed(false);
       if (copied === loggedText) return;
       setLoggedText(copied);
-      onCopied(copied);
+      actions.draftCopied(card, copied);
     },
     onError: () => setCopyFailed(true),
   });
-  const edited = text !== (card.draft ?? "");
   return (
     <>
       <InsetPanel
@@ -345,7 +360,13 @@ function DraftSection({
             <T>Draft</T>
             {edited ? (
               <span className="font-normal">
-                <T>· edited</T>
+                {edit?.failed ? (
+                  <T>· edited, not saved</T>
+                ) : edit !== undefined ? (
+                  <T>· edited</T>
+                ) : (
+                  <T>· edited and saved</T>
+                )}
               </span>
             ) : null}
           </>
@@ -358,9 +379,34 @@ function DraftSection({
               ? gt`Draft reply for ${{ title: card.title }}`
               : gt`Draft for ${{ title: card.title }}`
           }
-          onChange={setText}
+          onChange={(value) => actions.editDraft(card, value, base)}
         />
       </InsetPanel>
+      {edited ? (
+        <div className="-mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-muted-foreground">
+          {newer ? (
+            <span className="text-foreground">
+              <T>There is a newer draft.</T>
+            </span>
+          ) : null}
+          <button
+            type="button"
+            className={TEXT_BUTTON_CLASS}
+            onClick={() => actions.resetDraft(card)}
+          >
+            {newer ? <T>Use the new one</T> : <T>Undo my changes</T>}
+          </button>
+          {newer ? (
+            <button
+              type="button"
+              className={TEXT_BUTTON_CLASS}
+              onClick={() => actions.editDraft(card, text, card.draft)}
+            >
+              <T>Keep mine</T>
+            </button>
+          ) : null}
+        </div>
+      ) : null}
       {copyFailed ? (
         <CardError>
           <T>Couldn't copy the draft. Select the text and copy it by hand.</T>
@@ -684,6 +730,9 @@ export function QueueCardView({
       ),
     });
   }
+  if (card.reopened_at !== null) {
+    crumbParts.push({ key: "reopened", node: <T>you reopened it</T> });
+  }
   if (card.from_person) crumbParts.push({ key: "from", node: card.from_person });
   if (card.deadline) {
     crumbParts.push({ key: "deadline", node: <DeadlinePart deadline={card.deadline} /> });
@@ -840,10 +889,9 @@ export function QueueCardView({
           ) : null}
           {panel.type === "draft" ? (
             <DraftSection
-              key={card.draft}
               card={card}
               slackLink={slackLink}
-              onCopied={(text) => actions.draftCopied(card, text)}
+              actions={actions}
               onOpenSlack={env.openLink}
               sources={sources}
               trailing={trailing}

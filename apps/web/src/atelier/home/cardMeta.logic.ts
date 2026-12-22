@@ -117,11 +117,14 @@ export type QueuePanel =
   | { readonly type: "body"; readonly label: "ask" | "todo" | "followup" | "context" }
   | { readonly type: "none" };
 
-export function hasDraft(card: Pick<QueueCard, "draft">): boolean {
-  return !!card.draft?.trim();
+/** A card's draft: the agent's, or the user's edit of one the agent took back since. */
+type Drafts = Pick<QueueCard, "draft"> & Partial<Pick<QueueCard, "user_draft">>;
+
+export function hasDraft(card: Drafts): boolean {
+  return !!(card.user_draft ?? card.draft)?.trim();
 }
 
-export function queuePanel(card: Pick<QueueCard, "kind" | "body" | "draft">): QueuePanel {
+export function queuePanel(card: Pick<QueueCard, "kind" | "body"> & Drafts): QueuePanel {
   if (hasDraft(card)) {
     return { type: "draft", context: card.body };
   }

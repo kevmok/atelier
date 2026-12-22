@@ -502,3 +502,81 @@ describe("additive migration: space emoji/section and settings", () => {
     db.close();
   });
 });
+
+describe("a card the user reopened", () => {
+  it("stays open for agents until they name newer evidence; the user can always close it", () => {
+    const a = created(store.upsertCard(ask()));
+    store.resolveCard(a.id, { note: "Replied at 09:14" });
+    clock += 60_000;
+    const reopened = store.reopenCard(a.id).card;
+    assert.equal(reopened.status, "open");
+    assert.equal(reopened.reopened_at, new Date(clock).toISOString());
+    clock += 60_000;
+    const kept = store.resolveCard(a.id, { note: "Replied at 09:14" });
+    assert.equal(kept.kept_open, true);
+    assert.equal(kept.card.status, "open");
+    const old = { note: "x", evidence_at: "2026-12-10T14:59:00Z" };
+    assert.equal(store.resolveCard(a.id, old).kept_open, true);
+    assert.throws(() =>
+      store.resolveCard(a.id, { note: "x", evidence_at: "2026-12-11T00:00:00Z" }),
+    );
+    const newer = { note: "sent", evidence_at: new Date(clock).toISOString() };
+    assert.equal(store.resolveCard(a.id, newer).card.status, "resolved");
+
+    store.reopenCard(a.id);
+    assert.equal(store.resolveCard(a.id, {}).card.status, "resolved");
+  });
+
+  it("does not count Undo after the user's own Done, or after a dismissal with a note", () => {
+    const a = created(store.upsertCard(ask()));
+    store.resolveCard(a.id, {});
+    assert.equal(store.reopenCard(a.id).card.reopened_at, null);
+    store.dismissCard(a.id, { reason: "stale", note: "old" });
+    assert.equal(store.reopenCard(a.id).card.reopened_at, null);
+  });
+});
+
+describe("the user's edit of a draft", () => {
+  it("survives a newer draft from an agent, and null goes back to the agent's", () => {
+    const a = created(store.upsertCard(ask({ draft: "first" })));
+    const before = a.updated_at;
+    clock += 60_000;
+    const saved = store.saveUserDraft(a.id, { text: "mine", base: "first" }).card;
+    assert.deepEqual([saved.user_draft, saved.user_draft_base], ["mine", "first"]);
+    assert.equal(saved.updated_at, before);
+    assert.equal(store.saveUserDraft(a.id, { text: "mine", base: "first" }).changed, false);
+    const reposted = created(store.upsertCard(ask({ draft: "second" })));
+    assert.deepEqual([reposted.draft, reposted.user_draft], ["second", "mine"]);
+    store.patchCard(a.id, { draft: "third" });
+    assert.equal(store.getCard(a.id).user_draft, "mine");
+    const reset = store.saveUserDraft(a.id, { text: null }).card;
+    assert.deepEqual([reset.draft, reset.user_draft, reset.user_draft_base], ["third", null, null]);
+    assert.throws(() => store.saveUserDraft(a.id, {}));
+  });
+});
+
+describe("usage log", () => {
+  it("counts by name, and refuses a batch that holds text", () => {
+    store.logUsage({
+      events: [
+        { name: "home.close", ms: 4000.4 },
+        { name: "home.close", ms: 6000 },
+        { name: "link.open", detail: "slack", card_id: "c1", at: "2099-01-01T00:00:00Z" },
+      ],
+    });
+    const usage = store.getUsage({});
+    assert.deepEqual(
+      usage.counts.map((r) => [r.name, r.detail, r.count, r.ms]),
+      [
+        ["home.close", null, 2, 10000],
+        ["link.open", "slack", 1, null],
+      ],
+    );
+    assert.equal(usage.events[0].at, new Date(clock).toISOString());
+    for (const event of [{ name: "Reply to Maya" }, { name: "ok", detail: "a title" }, {}])
+      assert.throws(() => store.logUsage({ events: [{ name: "fine" }, event] }));
+    assert.equal(store.getUsage({}).events.length, 3);
+    assert.equal(store.getUsage({ since: "2026-12-11" }).events.length, 0);
+    assert.equal(store.getUsage({ since: "2026-12-10" }).events.length, 3);
+  });
+});

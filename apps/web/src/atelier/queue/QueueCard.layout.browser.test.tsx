@@ -9,7 +9,7 @@ import { fakeTimers, render } from "../../../test/render";
 import { ToastProvider } from "../../components/ui/toast";
 import { FIXTURE_NOW_MS } from "../fixtures";
 import { queueApi } from "./api";
-import { fixtureQueueCards, fixtureQueueEnv, QUEUE_FIXTURE_IDS } from "./fixtures";
+import { draftEditsScope, fixtureQueueCards, fixtureQueueEnv, QUEUE_FIXTURE_IDS } from "./fixtures";
 import { QueueCardList, useQueueCardActions } from "./QueueCardList";
 import { createQueueStore, visibleCards, type QueueStore } from "./store";
 
@@ -64,6 +64,7 @@ function renderDraft(draft: string) {
 }
 
 it("shows three lines of a long draft with More, and the whole draft on More or a click in it", async () => {
+  using _edits = draftEditsScope();
   await using screen = await renderDraft(LONG_DRAFT);
   const box = screen.getByRole("textbox", { name: /Draft reply for/ });
   const more = screen.getByRole("button", { name: "More" });

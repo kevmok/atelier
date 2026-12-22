@@ -20,6 +20,7 @@ import { Textarea } from "../../components/ui/textarea";
 import { useHandoffTip } from "../home/tips";
 import { cardCommand, type CardCommand } from "../home/cardParts";
 import { CardError } from "../NeedsYouCard";
+import { withDraftText } from "../queue/draftEdits";
 import { normalizeThreadId } from "../queue/links.logic";
 import type { QueueCard } from "../queue/model";
 import { ThreadPicker } from "../spaces/ThreadPicker";
@@ -181,7 +182,7 @@ function CardWorkDialog({
   const gt = useGT();
   const copy = usePromptCopy();
   const describe = useDescribeQueueError();
-  const prompt = buildCardPrompt(card, copy.card);
+  const prompt = buildCardPrompt(withDraftText(card), copy.card);
   const draft = useLaunchDraft(world, { text: prompt, spaceId: card.space_id });
   const ownThreadId = card.thread_id === null ? null : normalizeThreadId(card.thread_id);
   const [thread, setThread] = useState<EnvironmentThreadShell | null>(

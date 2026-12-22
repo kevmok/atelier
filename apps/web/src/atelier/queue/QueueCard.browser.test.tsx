@@ -8,6 +8,7 @@ import { ATELIER_API } from "../config";
 import { FIXTURE_NOW_MS } from "../fixtures";
 import { queueApi } from "./api";
 import {
+  draftEditsScope,
   fixtureQueueCards,
   fixtureQueueEnv,
   QUEUE_FIXTURE_IDS,
@@ -66,6 +67,12 @@ function mockQueueServer(
         return json(500, { error: { code: "internal", message: "internal error" } });
       }
       if (action === "reply-log") return json(201, { entry: { id: 1, card_id: id } });
+      if (action === "draft") {
+        const { text, base } = requests.at(-1)!.body as { text: string | null; base: string };
+        const edited = { ...byId.get(id)!, user_draft: text, user_draft_base: base };
+        byId.set(id, edited);
+        return json(200, { changed: true, card: edited });
+      }
       const next = { ...byId.get(id)!, status: STATUS_AFTER[action as keyof typeof STATUS_AFTER] };
       byId.set(id, next);
       return json(200, { changed: true, card: next });
@@ -253,6 +260,7 @@ it("copies a draft and logs it as sent, then as edited after a change", async ()
   using server = mockQueueServer(cards);
   const { requests } = server;
   using clipboard = stubClipboardWrite();
+  using _edits = draftEditsScope();
   await using screen = await render(ui);
   const draft = cards[0]!.draft!;
 
@@ -269,8 +277,9 @@ it("copies a draft and logs it as sent, then as edited after a change", async ()
   const box = screen.getByRole("textbox", { name: /Draft reply for/ });
   await userEvent.fill(box, "Sam runs it. Agenda by Friday.");
   await userEvent.click(screen.getByRole("button", { name: /Copy/ }));
-  await expect.poll(() => requests.length).toBe(2);
-  expect(requests.at(-1)?.body).toEqual({
+  const logged = () => requests.filter(({ path }) => path.endsWith("/reply-log"));
+  await expect.poll(() => logged().length).toBe(2);
+  expect(logged().at(-1)?.body).toEqual({
     action: "edited",
     text: "Sam runs it. Agenda by Friday.",
     meta: { via: "copy" },

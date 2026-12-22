@@ -39,6 +39,14 @@ export interface QueueCard {
   readonly snoozed_until: string | null;
   readonly created_at: string;
   readonly updated_at: string;
+  /** Why an agent closed it. The user's own Done leaves none. */
+  readonly resolution_note: string | null;
+  readonly resolved_at: string | null;
+  /** When the user reopened a card an agent had closed. */
+  readonly reopened_at: string | null;
+  /** The user's edit of `draft`, and the draft it started from. */
+  readonly user_draft: string | null;
+  readonly user_draft_base: string | null;
 }
 
 export interface ReplyLogEntry {
@@ -85,5 +93,10 @@ export function parseQueueCard(raw: unknown): QueueCard | null {
     snoozed_until: stringOrNull(r.snoozed_until),
     created_at: r.created_at,
     updated_at: r.updated_at,
+    resolution_note: stringOrNull(r.resolution_note),
+    resolved_at: stringOrNull(r.resolved_at),
+    reopened_at: stringOrNull(r.reopened_at),
+    user_draft: stringOrNull(r.user_draft),
+    user_draft_base: stringOrNull(r.user_draft_base),
   };
 }

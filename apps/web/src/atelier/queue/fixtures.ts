@@ -1,5 +1,6 @@
 /* oxlint-disable t3code/no-untranslated-copy -- sample decision cards for tests and `#/home?fixtures=1`, not app copy */
 import type { QueueTransport } from "./api";
+import { useDraftEdits } from "./draftEdits";
 import type { QueueCard, ReplyLogEntry } from "./model";
 import type { QueueCardEnv } from "./QueueCard";
 import type { SendToThread } from "./QueueCardList";
@@ -32,6 +33,11 @@ function card(
     snoozed_until: null,
     created_at: at,
     updated_at: at,
+    resolution_note: null,
+    resolved_at: null,
+    reopened_at: null,
+    user_draft: null,
+    user_draft_base: null,
     ...input,
   };
 }
@@ -42,6 +48,8 @@ export const QUEUE_FIXTURE_IDS = {
   agent: "qc-agent",
   meeting: "qc-meeting",
   overdue: "qc-overdue",
+  closedReply: "qc-closed-reply",
+  closedDates: "qc-closed-dates",
 } as const;
 
 /** The fixture thread an agent-action card points at (see ../fixtures.ts). */
@@ -131,6 +139,50 @@ export function fixtureQueueCards(nowMs: number): ReadonlyArray<QueueCard> {
   ];
 }
 
+/** Two cards an agent closed today, for "Closed for you". */
+export function fixtureClosedCards(nowMs: number): ReadonlyArray<QueueCard> {
+  const closed = (hoursAgo: number) => ({
+    status: "resolved" as const,
+    resolved_at: new Date(nowMs - hoursAgo * HOUR_MS).toISOString(),
+  });
+  return [
+    card(
+      nowMs,
+      {
+        id: QUEUE_FIXTURE_IDS.closedReply,
+        kind: "unsent_draft",
+        action_kind: "reply",
+        title: "Reply to Priya about the beta list",
+        source_links: ["slack:CDEMO0003:1700000000.222222"],
+        resolution_note: "You replied to Priya in the thread at 9:14 AM.",
+        from_person: "Priya",
+        score: 0.5,
+        ...closed(1),
+      },
+      28,
+    ),
+    card(
+      nowMs,
+      {
+        id: QUEUE_FIXTURE_IDS.closedDates,
+        kind: "action",
+        action_kind: "update",
+        title: "Add the workshop dates to the calendar",
+        source_links: ["DEMO-861"],
+        resolution_note: "Both workshops are on the team calendar.",
+        score: 0.4,
+        ...closed(3),
+      },
+      49,
+    ),
+  ];
+}
+
+/** Drops unsaved draft edits when a test ends: they outlive the card on purpose. */
+export function draftEditsScope(): Disposable {
+  return { [Symbol.dispose]: () => useDraftEdits.setState({}, true) };
+}
+
 export type QueueFixtureCall =
   | { readonly type: "resolve" | "reopen"; readonly id: string }
   | { readonly type: "snooze"; readonly id: string; readonly until: string }
@@ -141,6 +193,7 @@ export type QueueFixtureCall =
       readonly reason: string;
       readonly note: string | null;
     }
+  | { readonly type: "draft"; readonly id: string; readonly text: string | null }
   | { readonly type: "log"; readonly id: string; readonly entry: ReplyLogEntry }
   | { readonly type: "send"; readonly threadId: string; readonly text: string };
 
@@ -148,8 +201,9 @@ export type QueueFixtureCall =
 export function createMemoryTransport(
   cards: ReadonlyArray<QueueCard>,
   onCall: (call: QueueFixtureCall) => void = () => {},
+  closed: ReadonlyArray<QueueCard> = [],
 ): QueueTransport {
-  const byId = new Map(cards.map((entry) => [entry.id, entry]));
+  const byId = new Map([...cards, ...closed].map((entry) => [entry.id, entry]));
   const write = (id: string, patch: Partial<QueueCard>) => {
     const current = byId.get(id);
     if (!current) return Promise.reject(new Error(`No card ${id}`));
@@ -172,12 +226,24 @@ export function createMemoryTransport(
     },
     reopen: (id) => {
       onCall({ type: "reopen", id });
-      return write(id, { status: "open", snoozed_until: null });
+      const overruled = (byId.get(id)?.resolution_note ?? null) !== null;
+      return write(id, {
+        status: "open",
+        snoozed_until: null,
+        resolution_note: null,
+        resolved_at: null,
+        ...(overruled ? { reopened_at: new Date().toISOString() } : {}),
+      });
     },
     due: (id, deadline) => {
       onCall({ type: "due", id, deadline });
       return write(id, { deadline });
     },
+    saveDraft: (id, text, base) => {
+      onCall({ type: "draft", id, text });
+      return write(id, { user_draft: text, user_draft_base: text === null ? null : base });
+    },
+    closed: () => Promise.resolve(closed.filter(({ id }) => byId.get(id)?.status === "resolved")),
     logReply: (id, entry) => {
       onCall({ type: "log", id, entry });
       return Promise.resolve();

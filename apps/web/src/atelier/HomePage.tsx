@@ -16,6 +16,7 @@ import {
   fixtureThreadShells,
 } from "./fixtures";
 import { DeskAskBox } from "./home/AskBox";
+import { ClosedForYou } from "./home/ClosedForYou";
 import { spaceForThread } from "./home/cardMeta.logic";
 import { CardSpacesProvider } from "./home/cardParts";
 import { activeSpaceRows, cardAnchorId, queueItem as queueRow } from "./home/home.logic";
@@ -30,6 +31,7 @@ import { CrumbState, NeedsYouCard, StatusIcon } from "./NeedsYouCard";
 import { queueApi } from "./queue/api";
 import {
   createMemoryTransport,
+  fixtureClosedCards,
   fixtureQueueCards,
   fixtureQueueEnv,
   QUEUE_FIXTURE_IDS,
@@ -57,6 +59,7 @@ import {
 import { useNeedsYouEntries } from "./state";
 import { LiveAgentStrip } from "./turns/AgentStrip";
 import { withoutCoveredAsks } from "./turns/coveredCards.logic";
+import { track, useTimeOnPage } from "./usage";
 
 const NO_DELEGATED_THREADS: ReadonlySet<string> = new Set();
 
@@ -133,6 +136,7 @@ function LiveHome({ target }: { target?: string | undefined }) {
   const { env, sendToThread } = useLiveQueueEnv();
   const queueActions = useQueueCardActions(queueStore, queueApi, sendToThread);
   const { lastChecked, sweep } = useLiveSweep();
+  useTimeOnPage("home.close", true);
   return (
     <ThreadTriageProvider>
       <CardSpacesProvider spaces={world.spaces}>
@@ -165,6 +169,15 @@ function LiveHome({ target }: { target?: string | undefined }) {
           onOpenSpace={world.openSpace}
           onOpenAllSpaces={world.openSpaces}
           agents={<LiveAgentStrip />}
+          closed={
+            <ClosedForYou
+              store={queueStore}
+              transport={queueApi}
+              env={env}
+              onReopen={queueActions.reopen}
+              onLook={() => track("closed.open")}
+            />
+          }
           askBox={<LiveDeskAskBox world={world} />}
         />
       </CardSpacesProvider>
@@ -277,7 +290,11 @@ function FixtureHome() {
   const actions = createFixtureActions(() => {});
   const [queue] = useState(() => {
     const cards = fixtureQueueCards(nowMs);
-    return { store: createQueueStore(cards), transport: createMemoryTransport(cards) };
+    const closed = fixtureClosedCards(nowMs);
+    return {
+      store: createQueueStore(cards),
+      transport: createMemoryTransport(cards, undefined, closed),
+    };
   });
   const queueCards = visibleCards(
     useStore(queue.store, (state) => state.cards),
@@ -330,6 +347,14 @@ function FixtureHome() {
         activeSpaces={activeSpaceRows(world.spaces, world.threads, world.now)}
         onOpenSpace={world.openSpace}
         onOpenAllSpaces={world.openSpaces}
+        closed={
+          <ClosedForYou
+            store={queue.store}
+            transport={queue.transport}
+            env={env}
+            onReopen={queueActions.reopen}
+          />
+        }
         askBox={<HomeAskBox world={world} desk={desk} />}
       />
     </CardSpacesProvider>

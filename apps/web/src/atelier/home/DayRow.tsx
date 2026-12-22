@@ -104,6 +104,16 @@ export function DayRow({
       ),
     });
   }
+  if (queue && queue.reopened_at !== null) {
+    parts.push({
+      key: "reopened",
+      node: (
+        <span>
+          <T>you reopened it</T>
+        </span>
+      ),
+    });
+  }
   if (queue?.from_person) parts.push({ key: "from", node: queue.from_person });
   if (queue?.asked_twice) {
     parts.push({
@@ -121,7 +131,7 @@ export function DayRow({
       key: "draft",
       node: (
         <span className="text-foreground">
-          <T>draft ready</T>
+          {queue.user_draft === null ? <T>draft ready</T> : <T>your draft</T>}
         </span>
       ),
     });

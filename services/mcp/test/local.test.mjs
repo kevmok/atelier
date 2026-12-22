@@ -224,3 +224,27 @@ test("Home can save waits and the MCP update tool can only write briefing sectio
   assert.deepEqual(await read(), { ...brief, at: last.at, waiting: [], replies });
   assert.equal(updates.length, 2);
 });
+
+test("an agent cannot close a card the user reopened without newer evidence", async (t) => {
+  const { queue, call } = await services(t);
+  const { card_id } = await call("post_decision", {
+    kind: "ask",
+    action_kind: "decide",
+    title: "Pick a venue",
+    source_links: ["DEMO-9"],
+    confidence: 0.9,
+  });
+  assert.equal((await call("resolve_decision", { card_id })).result, "resolved");
+  assert.match(queue.store.getCard(card_id).resolution_note, /no reason given/);
+  queue.store.reopenCard(card_id);
+  const kept = await call("resolve_decision", { card_id, note: "looks done" });
+  assert.equal(kept.result, "kept_open");
+  assert.match(kept.reason, /reopened/);
+  const [listed] = (await call("list_decisions")).cards;
+  assert.ok(listed.reopened_at);
+  const evidence_at = new Date(Date.now() + 1000).toISOString();
+  assert.equal(
+    (await call("resolve_decision", { card_id, note: "sent", evidence_at })).result,
+    "resolved",
+  );
+});

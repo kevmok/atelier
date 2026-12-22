@@ -26,6 +26,20 @@ export function applyQueueCard(
   return sortQueueCards([...rest, card]);
 }
 
+/** The cards agents closed, newest first: one with a note goes on top, any other change drops it. */
+export function applyClosedCard(
+  closed: ReadonlyArray<QueueCard>,
+  card: QueueCard,
+): ReadonlyArray<QueueCard> {
+  const rest = closed.filter((existing) => existing.id !== card.id);
+  if (card.status === "resolved" && card.resolution_note !== null) {
+    return [card, ...rest].toSorted((a, b) =>
+      (b.resolved_at ?? "").localeCompare(a.resolved_at ?? ""),
+    );
+  }
+  return rest.length === closed.length ? closed : rest;
+}
+
 /**
  * A fresh `GET /cards` list plus the events that arrived while it loaded. Events written after
  * the server built the list (`updated_at >= generated_at`) are newer than it, so they win.

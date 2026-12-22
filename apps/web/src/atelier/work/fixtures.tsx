@@ -133,6 +133,11 @@ function createMemoryWorkQueue(
         snoozed_until: null,
         created_at: at,
         updated_at: at,
+        resolution_note: null,
+        resolved_at: null,
+        reopened_at: null,
+        user_draft: null,
+        user_draft_base: null,
       };
       byId.set(card.id, card);
       return card;

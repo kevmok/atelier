@@ -87,6 +87,8 @@ const compactCard = (c: Json) => ({
   has_draft: typeof c.draft === "string" && c.draft.length > 0,
   identity_keys: c.identity_keys,
   updated_at: c.updated_at,
+  ...(c.reopened_at ? { reopened_at: c.reopened_at } : {}),
+  ...(c.user_draft ? { user_draft: c.user_draft } : {}),
 });
 
 // ----- shared input fields -----
@@ -282,7 +284,8 @@ export function buildServer(): McpServer {
     {
       title: "Resolve a decision card",
       description:
-        "Mark a card handled, e.g. you verified the user already replied, the issue is closed, or the meeting happened. Resolved items are not resurfaced for 7 days even if post_decision sees them again.",
+        "Mark a card handled, e.g. you verified the user already replied, the issue is closed, or the meeting happened. Resolved items are not resurfaced for 7 days even if post_decision sees them again. " +
+        "The user sees what you closed and why, and can reopen it. A card with reopened_at is one they reopened: it stays open (result kept_open) unless evidence_at is later than reopened_at.",
       inputSchema: {
         card_id: z.string().describe("Card id."),
         note: z
@@ -290,20 +293,29 @@ export function buildServer(): McpServer {
           .max(2000)
           .optional()
           .describe("Why it is resolved, e.g. 'User replied at 09:14'."),
+        evidence_at: z
+          .string()
+          .max(64)
+          .optional()
+          .describe(
+            "When the evidence happened (the reply, the status change), ISO datetime. Needed only for a card with reopened_at.",
+          ),
       },
       annotations: { idempotentHint: true, destructiveHint: false, openWorldHint: false },
     },
-    ({ card_id, note }) =>
+    ({ card_id, note, evidence_at }) =>
       call(async () => {
         const { status, data } = await queue(
           "POST",
           `/cards/${encodeURIComponent(card_id)}/resolve`,
-          note ? { note } : {},
+          // A note is how the queue tells an agent's close from the user's own.
+          { note: note?.trim() || "Closed by an agent, no reason given", evidence_at },
         );
         if (status >= 300) return queueError(status, data);
         const c = data.card as Json;
         return reply({
-          result: data.changed ? "resolved" : "already_resolved",
+          result: data.kept_open ? "kept_open" : data.changed ? "resolved" : "already_resolved",
+          ...(data.reason ? { reason: data.reason } : {}),
           card_id: c.id,
           status: c.status,
           resolved_at: c.resolved_at,

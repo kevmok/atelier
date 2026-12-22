@@ -49,7 +49,7 @@ function toRun(r: Row): SweepRun {
 }
 
 /** An ISO datetime; without an offset it uses the configured time zone. */
-function instant(o: Json, key: string): number | undefined {
+export function instant(o: Json, key: string): number | undefined {
   const raw = optString(o, key, 64);
   if (raw === undefined || raw === null) return undefined;
   const d = parseDeadline(raw);
