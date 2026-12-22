@@ -248,3 +248,21 @@ test("an agent cannot close a card the user reopened without newer evidence", as
     "resolved",
   );
 });
+
+test("a draft keeps the Slack conversation it goes to", async (t) => {
+  const { call } = await services(t);
+  const send_to = "https://example.slack.com/archives/D0FAKE0001";
+  const { card_id } = await call("post_decision", {
+    kind: "meeting_followup",
+    action_kind: "follow_up",
+    title: "Send Sam the notes",
+    draft: "hi Sam, here are the notes",
+    source_links: ["https://notes.example.com/launch-review"],
+    confidence: 0.9,
+    send_to,
+  });
+  const listed = async () => (await call("list_decisions")).cards.find((c) => c.id === card_id);
+  assert.equal((await listed()).send_to, send_to);
+  await call("update_decision", { card_id, title: "Send Sam the launch notes" });
+  assert.equal((await listed()).send_to, send_to);
+});

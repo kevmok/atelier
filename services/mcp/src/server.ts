@@ -85,6 +85,7 @@ const compactCard = (c: Json) => ({
   thread_id: c.thread_id,
   item_key: c.item_key ?? null,
   has_draft: typeof c.draft === "string" && c.draft.length > 0,
+  ...(c.send_to ? { send_to: c.send_to } : {}),
   identity_keys: c.identity_keys,
   updated_at: c.updated_at,
   ...(c.reopened_at ? { reopened_at: c.reopened_at } : {}),
@@ -116,6 +117,11 @@ const sourceLinksDoc =
   "A Slack reply is keyed on the reply message itself, so two asks in one thread are two cards; it falls back to an open card for its thread's root message only when no card has the reply and the same person asked again (from_person, or asked_twice). " +
   "Linear comment URLs (#comment-<id>) and T3 turns (t3:<threadId>#<turnId>) work the same way under their issue or thread. " +
   "Prefer full permalinks over short forms like 'C0123 p1900…'. One ask per card: do not bundle unrelated items.";
+
+const sendToDoc =
+  "For a draft that is one Slack message: where it goes. The user can then send it from Home in one click, and the button names the person or channel. " +
+  "Pass the permalink of the message it answers (keep ?thread_ts=), or https://<ws>.slack.com/archives/<channel or DM id> for a new message there. " +
+  "Use an id you read in Slack, never a guessed one. Leave it out when the draft is not a Slack message, or holds messages for more than one person.";
 
 const itemKeyDoc =
   "Short stable slug for this item, e.g. 'confirm-venue', when several items share one source link (several commitments from one meeting, or a second ask in a T3 thread or Linear issue). " +
@@ -193,6 +199,7 @@ const cardFields = {
     .describe(
       "After reading the later replies: how sure you are it still needs the user. Kept only at >= 0.45.",
     ),
+  send_to: z.string().min(1).max(500).optional().describe(sendToDoc),
   item_key: z.string().min(1).max(200).optional().describe(itemKeyDoc),
 };
 

@@ -27,6 +27,8 @@ export interface QueueCard {
   readonly title: string;
   readonly body: string | null;
   readonly draft: string | null;
+  /** The Slack message or conversation the draft is written for. */
+  readonly send_to: string | null;
   readonly source_links: ReadonlyArray<string>;
   readonly thread_id: string | null;
   readonly space_id: string | null;
@@ -96,6 +98,7 @@ export function parseQueueCard(raw: unknown): QueueCard | null {
     resolution_note: stringOrNull(r.resolution_note),
     resolved_at: stringOrNull(r.resolved_at),
     reopened_at: stringOrNull(r.reopened_at),
+    send_to: stringOrNull(r.send_to),
     user_draft: stringOrNull(r.user_draft),
     user_draft_base: stringOrNull(r.user_draft_base),
   };

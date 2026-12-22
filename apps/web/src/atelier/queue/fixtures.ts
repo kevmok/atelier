@@ -36,6 +36,7 @@ function card(
     resolution_note: null,
     resolved_at: null,
     reopened_at: null,
+    send_to: null,
     user_draft: null,
     user_draft_base: null,
     ...input,

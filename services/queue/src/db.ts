@@ -162,6 +162,8 @@ const ADDITIVE_COLUMNS: [table: string, column: string, decl: string][] = [
   // written a newer draft since).
   ["cards", "user_draft", "TEXT"],
   ["cards", "user_draft_base", "TEXT"],
+  // The Slack message or conversation the draft is written for.
+  ["cards", "send_to", "TEXT"],
   // One emoji shown before the Space name; null = none.
   ["spaces", "emoji", "TEXT"],
   // Sidebar group: 'work', 'personal' or null (checked in store.ts, not by SQLite).

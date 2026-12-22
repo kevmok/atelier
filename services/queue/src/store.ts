@@ -67,6 +67,8 @@ export interface Card {
   title: string;
   body: string | null;
   draft: string | null;
+  /** The Slack message or conversation the draft is written for. Null = the poster did not say. */
+  send_to: string | null;
   source_links: string[];
   /** Strong keys: a post that shares one is the same card. */
   identity_keys: string[];
@@ -172,6 +174,7 @@ const CONTENT_FIELDS = [
   "title",
   "body",
   "draft",
+  "send_to",
   "thread_id",
   "space_id",
   "confidence",
@@ -248,6 +251,15 @@ function parseCardFields(o: Json, mode: "create" | "patch"): CardFields {
     const v = optBool(o, key);
     if (v !== undefined) f[key] = v;
   }
+  const sendTo = optString(o, "send_to", 500);
+  if (sendTo !== undefined) {
+    if (sendTo !== null && !SLACK_CONVERSATION.test(sendTo.trim()))
+      throw bad(
+        "send_to must be a Slack link to the message to answer (https://<ws>.slack.com/archives/<channel>/p<ts>) or to the conversation (https://<ws>.slack.com/archives/<channel>)",
+      );
+    if (sendTo !== null) f.send_to = sendTo.trim();
+    else if (mode === "patch") f.send_to = null; // a post without send_to keeps the card's
+  }
   const itemKey = optString(o, "item_key", 200);
   if (itemKey !== undefined) {
     if (itemKey !== null) f.item_key = itemKeySlug(itemKey);
@@ -255,6 +267,9 @@ function parseCardFields(o: Json, mode: "create" | "patch"): CardFields {
   }
   return f;
 }
+
+const SLACK_CONVERSATION =
+  /^https:\/\/[a-z0-9-]+(\.enterprise)?\.slack\.com\/archives\/[CDG][A-Z0-9]{6,}(\/p\d{16})?\/?(\?\S*)?$/i;
 
 /** item_key is stored as a slug ("Confirm venue" -> "confirm-venue") so reposts match. */
 function itemKeySlug(raw: string): string {
@@ -352,6 +367,7 @@ function toCard(r: Row): Card {
     title: r.title as string,
     body: (r.body as string | null) ?? null,
     draft: (r.draft as string | null) ?? null,
+    send_to: (r.send_to as string | null) ?? null,
     source_links: json(r.source_links, [] as string[]),
     identity_keys: json(r.identity_keys, [] as string[]),
     weak_keys: json(r.weak_keys, [] as string[]),
@@ -387,6 +403,7 @@ function cardParams(c: Card): Row {
     title: c.title,
     body: c.body,
     draft: c.draft,
+    send_to: c.send_to,
     source_links: JSON.stringify(c.source_links),
     identity_keys: JSON.stringify(c.identity_keys),
     weak_keys: JSON.stringify(c.weak_keys),
@@ -703,6 +720,7 @@ export function createStore(opts: StoreOptions) {
         title: fields.title!,
         body: null,
         draft: null,
+        send_to: null,
         source_links: [],
         identity_keys: [],
         weak_keys: [],

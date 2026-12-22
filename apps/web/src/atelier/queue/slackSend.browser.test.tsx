@@ -16,7 +16,7 @@ import {
 } from "./fixtures";
 import type { QueueCard } from "./model";
 import { QueueCardList, SEND_DELAY_MS, useQueueCardActions } from "./QueueCardList";
-import { defaultSpot, type SlackApp, type SlackPlace, type SlackSent } from "./slack";
+import { defaultSpot, draftTarget, type SlackApp, type SlackPlace, type SlackSent } from "./slack";
 import { createQueueStore, visibleCards, type QueueStore } from "./store";
 
 const CHANNEL = "https://example.slack.com/archives/C0TEST0001/p1700000000123456";
@@ -163,6 +163,44 @@ it("offers no Send for a draft that only cites Slack", async () => {
   await expect
     .element(screen.getByRole("button", { name: "Reply in #launch" }))
     .not.toBeInTheDocument();
+});
+
+it("sends where the card says, even when its sources are elsewhere", async () => {
+  const conversation = "https://example.slack.com/archives/D0TEST0002";
+  using parts = setup(
+    CHANNEL,
+    { type: "dm", name: "Sam Ortiz" },
+    {
+      change: {
+        kind: "meeting_followup",
+        action_kind: "follow_up",
+        send_to: conversation,
+        source_links: ["https://notes.example.com/launch-review"],
+      },
+    },
+  );
+  const { send, ui } = parts;
+  await using screen = await render(ui);
+  const button = screen.getByRole("button", { name: "Send to Sam Ortiz" });
+  await expect.element(button).toBeVisible();
+  // There is no message to answer, so there is nothing to choose.
+  await expect
+    .element(screen.getByRole("button", { name: "Where to send it" }))
+    .not.toBeInTheDocument();
+  using _timers = fakeTimers();
+  await userEvent.click(button);
+  vi.advanceTimersByTime(SEND_DELAY_MS);
+  await expect.element(screen.getByText("Sent to Sam Ortiz")).toBeVisible();
+  expect(send).toHaveBeenCalledExactlyOnceWith(
+    expect.objectContaining({ url: conversation, spot: "message" }),
+  );
+});
+
+it("never picks between two Slack sources", () => {
+  const card = { kind: "unsent_draft", action_kind: "reply", send_to: null } as const;
+  expect(draftTarget({ ...card, source_links: [CHANNEL, "DEMO-42"] })).toBe(CHANNEL);
+  expect(draftTarget({ ...card, source_links: [CHANNEL, DM] })).toBeNull();
+  expect(draftTarget({ ...card, send_to: DM, source_links: [CHANNEL, DM] })).toBe(DM);
 });
 
 it("answers a channel in its thread and a person with a new message", () => {

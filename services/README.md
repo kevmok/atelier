@@ -63,7 +63,7 @@ A card needs `kind`, `title`, `source_links` and `confidence` between 0 and 1. C
 - `kind` can be `unsent_draft`, `ask`, `action` or `meeting_followup`.
 - `action_kind` can be `reply`, `send`, `decide`, `approve`, `review`, `prepare`, `attend`, `update`, `follow_up`, `write` or `schedule`.
 - `urgency` can be `low`, `normal`, `high` or `urgent`.
-- Optional fields include `body`, `draft`, `item_key`, `thread_id`, `space_id`, `deadline`, `from_person`, `asked_twice`, `has_later_replies` and `recheck_score`.
+- Optional fields include `body`, `draft`, `send_to` (a link to the Slack message or conversation the draft is for), `item_key`, `thread_id`, `space_id`, `deadline`, `from_person`, `asked_twice`, `has_later_replies` and `recheck_score`.
 
 Spaces can have an `emoji` of up to 16 code points and a `section` of `work` or `personal`. Both default to `null`.
 

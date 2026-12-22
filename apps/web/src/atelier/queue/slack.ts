@@ -38,16 +38,23 @@ export interface SlackApp {
   }) => Promise<SlackSent>;
 }
 
-/** Drafts that are Slack messages. Others only cite a Slack thread as their source. */
-export function isSlackMessage(card: Pick<QueueCard, "kind" | "action_kind">): boolean {
-  return (
-    card.kind === "unsent_draft" || card.action_kind === "reply" || card.action_kind === "send"
-  );
-}
-
 /** A link to one message, which a reply can go under. */
 export function namesMessage(url: string): boolean {
-  return /\/archives\/[A-Z0-9]+\/p\d{16}/.test(url);
+  return /\.slack\.com\/archives\/[A-Z0-9]+\/p\d{16}/.test(url);
+}
+
+/**
+ * The conversation a card's draft goes to. An agent that knows says so (`send_to`). Otherwise only
+ * a reply with a single Slack source is clear: other drafts just cite Slack.
+ */
+export function draftTarget(
+  card: Pick<QueueCard, "kind" | "action_kind" | "send_to" | "source_links">,
+): string | null {
+  if (card.send_to !== null) return card.send_to;
+  if (card.kind !== "unsent_draft" && card.action_kind !== "reply" && card.action_kind !== "send")
+    return null;
+  const messages = card.source_links.filter(namesMessage);
+  return messages.length === 1 ? messages[0]!.trim() : null;
 }
 
 /** People answer a channel message in its thread, and a direct message with a new one. */

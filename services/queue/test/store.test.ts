@@ -580,3 +580,25 @@ describe("usage log", () => {
     assert.equal(store.getUsage({ since: "2026-12-10" }).events.length, 3);
   });
 });
+
+describe("send_to", () => {
+  it("keeps the conversation a draft is for, and takes only Slack links", () => {
+    const message = "https://example.slack.com/archives/C0TEST0001/p1900000000000500";
+    const dm = "https://example.enterprise.slack.com/archives/D0TEST0001";
+    const a = created(store.upsertCard(ask({ draft: "hi", send_to: ` ${message} ` })));
+    assert.equal(a.send_to, message);
+    assert.deepEqual(a.identity_keys, created(store.upsertCard(ask())).identity_keys);
+    assert.equal(store.getCard(a.id).send_to, message);
+    assert.equal(store.patchCard(a.id, { send_to: dm }).card.send_to, dm);
+    assert.equal(store.patchCard(a.id, { title: "Other" }).card.send_to, dm);
+    assert.equal(store.patchCard(a.id, { send_to: null }).card.send_to, null);
+    for (const send_to of [
+      "Sam",
+      "https://slack.com/archives/C0TEST0001",
+      "https://example.slack.com.evil.test/archives/C0TEST0001",
+      "https://example.slack.com/team/U0TEST0001",
+      "http://example.slack.com/archives/C0TEST0001",
+    ])
+      assert.throws(() => store.patchCard(a.id, { send_to }), /send_to/, send_to);
+  });
+});

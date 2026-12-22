@@ -62,11 +62,17 @@ import {
 import { CardWorkMenu } from "../work/CardWorkMenu";
 import { agentVerb, type AgentVerb } from "./card.logic";
 import { draftText, useDraftEdits } from "./draftEdits";
-import { firstSlackLink, normalizeThreadId, sourceChipLinks, type SourceLink } from "./links.logic";
+import {
+  classifySourceLink,
+  firstSlackLink,
+  normalizeThreadId,
+  sourceChipLinks,
+  type SourceLink,
+} from "./links.logic";
 import { DISMISS_REASONS, type DismissReason, type QueueCard, type QueueCardKind } from "./model";
 import {
   defaultSpot,
-  isSlackMessage,
+  draftTarget,
   namesMessage,
   useSlackPlace,
   type SlackApp,
@@ -420,8 +426,8 @@ function DraftSection({
   const edited = text !== (card.draft ?? "");
   const saved = card.user_draft === null ? card.draft : card.user_draft_base;
   const base = edit === undefined ? saved : edit.base;
-  const url = slackLink?.open.via === "external" ? slackLink.open.url : null;
-  const place = useSlackPlace(isSlackMessage(card) ? slack : null, url);
+  const url = draftTarget(card);
+  const place = useSlackPlace(slack, url);
   // An agent rewrote the draft after the user changed it. Theirs stays until they choose.
   const newer = edited && base !== card.draft;
   const [copyFailed, setCopyFailed] = useState(false);
@@ -792,7 +798,8 @@ export function QueueCardView({
   const thread = threadId === null ? null : env.lookupThread(threadId);
   const verb = agentVerb(card);
   const links = sourceChipLinks(card.source_links);
-  const slackLink = firstSlackLink(links);
+  const slackLink =
+    firstSlackLink(links) ?? (card.send_to === null ? null : classifySourceLink(card.send_to));
   const space = spaceForCard(card, spaces);
   const panel = queuePanel(card);
   const [expanded, setExpanded] = useState(false);
