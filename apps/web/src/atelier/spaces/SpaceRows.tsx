@@ -193,7 +193,7 @@ export function ChatRow({
             <span className="min-w-0 truncate text-body text-foreground">{thread.title}</span>
             {chat.role === "lead" ? (
               <InlineTag id={`${id}-role`}>
-                {gt({ context: "the Space's lead thread" })`Lead`}
+                {gt({ context: "the project's lead thread" })`Lead`}
               </InlineTag>
             ) : chat.role === "former-lead" ? (
               <InlineTag id={`${id}-role`} quiet>
@@ -249,7 +249,7 @@ export function ChatRow({
               <T>Set as lead</T>
             </MenuItem>
             <MenuItem onClick={onRemove}>
-              <T>Remove from Space</T>
+              <T>Remove from project</T>
             </MenuItem>
           </MenuPopup>
         </Menu>

@@ -70,7 +70,7 @@ test("mapped loopback ports, MCP health and a complete decision on a private que
       assert.equal(health.ok, true);
       if (server === http) {
         assert.equal(health.queue, "ok");
-        assert.equal(health.tools, 12);
+        assert.equal(health.tools, 15);
       }
     }
     assert.equal((await request(server, `http://example.invalid:${port}/health`)).status, 403);
@@ -343,4 +343,64 @@ test("what the user says becomes their own change, and a promise waits for their
     assert.equal(rejected.isError, true, JSON.stringify(args));
   }
   assert.equal(queue.store.getCard(seeds.card_id).held_at, null);
+});
+
+test("projects: list, update around what the user set, suggest once", async (t) => {
+  const { queue, call } = await services(t);
+  const http = async (method, path, body) => {
+    const response = await request(queue.server, `http://queue:4410${path}`, {
+      method,
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify(body),
+    });
+    return response.json();
+  };
+  await http("POST", "/spaces", { name: "Orchard", goal: "Three orchards" });
+  await http("POST", "/spaces", { name: "Old barn", status: "done" });
+  const BOARD = "https://linear.app/example/project/orchard-0a1b";
+
+  const updated = await call("update_project", {
+    project_id: "orchard",
+    goal: "Two orchards",
+    role: "helping",
+    led_by: "Robin",
+    next_step: "Pick the first orchard",
+    next_who: null,
+    add_links: [{ url: BOARD, label: "Orchard in Linear" }],
+    notes: [{ text: "Created DEMO-12: Pick the first orchard" }],
+  });
+  assert.equal(updated.result, "updated");
+  assert.deepEqual(updated.kept, ["goal"]);
+  assert.equal((await call("update_project", { project_id: "orchard" })).result, "unchanged");
+
+  const { projects } = await call("list_projects");
+  assert.deepEqual(
+    projects.map((p) => [p.id, p.goal, p.next_step, p.set_by_user, p.links.length]),
+    [["orchard", "Three orchards", "Pick the first orchard", ["goal", "name"], 1]],
+  );
+  assert.ok(projects[0].checked_at);
+  assert.equal((await call("list_projects", { all: true })).projects.length, 2);
+
+  const suggestion = { name: "Harvest plan", catchup: "Robin asked you to help on Tuesday." };
+  assert.deepEqual(await call("suggest_project", suggestion), {
+    result: "suggested",
+    project_id: "harvest-plan",
+  });
+  const again = await call("suggest_project", {
+    ...suggestion,
+    name: "Fruit",
+    add_links: [{ url: `${BOARD}/` }],
+  });
+  assert.equal(again.result, "conflict");
+  assert.equal(again.project_id, "orchard");
+
+  // Status is the user's to change, so the tool needs their words for it.
+  const done = { project_id: "orchard", status: "done", goal: "One orchard" };
+  assert.equal((await call("update_project", done)).result, "error");
+  const told = await call("update_project", { ...done, user_said: "orchard is done, just one" });
+  assert.deepEqual(told.kept, []);
+  const response = await request(queue.server, "http://queue:4410/spaces/orchard");
+  const { space } = await response.json();
+  assert.deepEqual([space.status, space.goal], ["done", "One orchard"]);
+  assert.ok(space.log.some((line) => line.by === "user" && line.text.includes("just one")));
 });

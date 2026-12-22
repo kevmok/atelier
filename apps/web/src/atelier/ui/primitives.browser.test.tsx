@@ -15,7 +15,7 @@ type TabId = (typeof TABS)[number]["id"];
 
 function Tabs() {
   const [value, setValue] = useState<TabId>("overview");
-  return <PillTabs label="Space sections" tabs={TABS} value={value} onChange={setValue} />;
+  return <PillTabs label="Project sections" tabs={TABS} value={value} onChange={setValue} />;
 }
 
 describe("PillTabs", () => {

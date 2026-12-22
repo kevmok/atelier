@@ -180,11 +180,11 @@ function useDeadlineLabel() {
 }
 
 /** "due today 11:59pm" in the crumb; colored only when it is close or missed. */
-export function DeadlinePart({ deadline }: { deadline: string }) {
+export function DeadlinePart({ deadline, now }: { deadline: string; now?: string }) {
   const gt = useGT();
   const nowMinute = useNowMinute();
   const label = useDeadlineLabel();
-  const info = describeDeadline(deadline, Date.parse(`${nowMinute}:00.000Z`));
+  const info = describeDeadline(deadline, Date.parse(now ?? `${nowMinute}:00.000Z`));
   if (info === null) return null;
   const when = label(info);
   return (
@@ -228,7 +228,7 @@ export function SourceLinks({
   className,
 }: {
   links: ReadonlyArray<SourceLink>;
-  env: QueueCardEnv;
+  env: Pick<QueueCardEnv, "lookupThread" | "openLink">;
   className?: string;
 }) {
   const gt = useGT();

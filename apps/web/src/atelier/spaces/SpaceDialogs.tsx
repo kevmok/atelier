@@ -25,7 +25,8 @@ import {
 } from "../../components/ui/select";
 import { Textarea } from "../../components/ui/textarea";
 import { cn } from "~/lib/utils";
-import type { Space, SpaceSection } from "./model";
+import type { ProjectStatus, Space, SpaceSection } from "./model";
+import { formChanges, parseLinks, projectForm, type ProjectForm } from "./projects.logic";
 import {
   firstEmoji,
   IMPORTANCE_LEVELS,
@@ -43,13 +44,13 @@ function ImportanceLabel({ level }: { level: ImportanceLevel }) {
   const gt = useGT();
   switch (level) {
     case 1:
-      return <>{gt({ context: "how important a Space is" })`Top`}</>;
+      return <>{gt({ context: "how important a project is" })`Top`}</>;
     case 0.75:
-      return <>{gt({ context: "how important a Space is" })`High`}</>;
+      return <>{gt({ context: "how important a project is" })`High`}</>;
     case 0.5:
-      return <>{gt({ context: "how important a Space is" })`Normal`}</>;
+      return <>{gt({ context: "how important a project is" })`Normal`}</>;
     case 0.25:
-      return <>{gt({ context: "how important a Space is" })`Low`}</>;
+      return <>{gt({ context: "how important a project is" })`Low`}</>;
   }
 }
 
@@ -147,7 +148,7 @@ function EmojiField({
       <div className="flex flex-wrap items-center gap-1.5">
         <Input
           id={id}
-          aria-label={gt`Space emoji`}
+          aria-label={gt`Project emoji`}
           aria-invalid={invalid || undefined}
           className="w-14 text-center"
           maxLength={16}
@@ -207,18 +208,174 @@ function SectionField({
       >
         <Label className="cursor-pointer">
           <Radio value="work" />
-          {gt({ context: "a Space's section" })`Work`}
+          {gt({ context: "a project's section" })`Work`}
         </Label>
         <Label className="cursor-pointer">
           <Radio value="personal" />
-          {gt({ context: "a Space's section" })`Personal`}
+          {gt({ context: "a project's section" })`Personal`}
         </Label>
       </RadioGroup>
     </div>
   );
 }
 
+function StatusLabel({ status }: { status: ProjectStatus }) {
+  const gt = useGT();
+  switch (status) {
+    case "active":
+      return <>{gt({ context: "a project's status" })`Active`}</>;
+    case "ongoing":
+      return <>{gt({ context: "a project's status" })`Keeps coming`}</>;
+    case "paused":
+      return <>{gt({ context: "a project's status" })`Paused`}</>;
+    case "done":
+      return <>{gt({ context: "a project's status" })`Done`}</>;
+    case "suggested":
+      return <>{gt({ context: "a project's status" })`Not confirmed`}</>;
+    case "dropped":
+      return <>{gt({ context: "a project's status" })`Not mine`}</>;
+  }
+}
+
+/** What the user can pick; the other two come from their answer to a suggestion. */
+const PICKED_STATUSES: ReadonlyArray<ProjectStatus> = ["active", "ongoing", "paused", "done"];
+
+/** The user's part, the next step and the links. What they write here agents leave alone. */
+function ProjectFields({
+  form,
+  onChange,
+  was,
+  atStep,
+}: {
+  form: ProjectForm;
+  onChange: (form: ProjectForm) => void;
+  was: ProjectStatus;
+  atStep: boolean;
+}) {
+  const gt = useGT();
+  const id = useId();
+  const { unread } = parseLinks(form.links);
+  const set = (key: keyof ProjectForm) => (event: { target: { value: string } }) =>
+    onChange({ ...form, [key]: event.target.value });
+  const statuses = PICKED_STATUSES.includes(was) ? PICKED_STATUSES : [was, ...PICKED_STATUSES];
+  return (
+    <>
+      <p className="text-sm text-muted-foreground">
+        <T>What you write here stays. Leave a field empty and agents fill it in.</T>
+      </p>
+      <Field label={gt`Next step`} htmlFor={`${id}-step`}>
+        <Input
+          id={`${id}-step`}
+          autoFocus={atStep}
+          maxLength={300}
+          value={form.next_step}
+          onChange={set("next_step")}
+        />
+      </Field>
+      <div className="grid gap-4 sm:grid-cols-3">
+        <Field label={gt`Who has it`} htmlFor={`${id}-who`}>
+          <Input
+            id={`${id}-who`}
+            maxLength={80}
+            placeholder={gt`You`}
+            value={form.next_who}
+            onChange={set("next_who")}
+          />
+        </Field>
+        <Field label={gt`Date`} htmlFor={`${id}-due`}>
+          <Input id={`${id}-due`} type="date" value={form.due} onChange={set("due")} />
+        </Field>
+        <Field label={gt`What's due`} htmlFor={`${id}-due-what`}>
+          <Input
+            id={`${id}-due-what`}
+            maxLength={200}
+            value={form.due_what}
+            onChange={set("due_what")}
+          />
+        </Field>
+      </div>
+      <Field label={gt`Goal`} htmlFor={`${id}-goal`}>
+        <Input id={`${id}-goal`} maxLength={300} value={form.goal} onChange={set("goal")} />
+      </Field>
+      <div className="flex flex-col gap-1.5">
+        <span id={`${id}-role`} className="text-sm font-medium text-foreground">
+          <T>Your part</T>
+        </span>
+        <RadioGroup
+          aria-labelledby={`${id}-role`}
+          value={form.role}
+          onValueChange={(next) => {
+            if (next === "lead") onChange({ ...form, role: next, led_by: "" });
+            else if (next === "helping") onChange({ ...form, role: next });
+          }}
+          className="flex-row"
+        >
+          <Label className="cursor-pointer">
+            <Radio value="lead" />
+            <T>I lead it</T>
+          </Label>
+          <Label className="cursor-pointer">
+            <Radio value="helping" />
+            <T>I'm helping</T>
+          </Label>
+        </RadioGroup>
+      </div>
+      {form.role === "helping" ? (
+        <Field label={gt`Who leads it`} htmlFor={`${id}-led-by`}>
+          <Input id={`${id}-led-by`} maxLength={80} value={form.led_by} onChange={set("led_by")} />
+        </Field>
+      ) : null}
+      <Field label={gt`Status`} htmlFor={`${id}-status`}>
+        <Select
+          value={form.status}
+          onValueChange={(next) => {
+            const status = statuses.find((candidate) => candidate === next);
+            if (status !== undefined) onChange({ ...form, status });
+          }}
+        >
+          <SelectTrigger id={`${id}-status`} aria-label={gt`Status`} className="w-40">
+            <SelectValue>
+              <StatusLabel status={form.status} />
+            </SelectValue>
+          </SelectTrigger>
+          <SelectPopup>
+            {statuses.map((status) => (
+              <SelectItem key={status} value={status}>
+                <StatusLabel status={status} />
+              </SelectItem>
+            ))}
+          </SelectPopup>
+        </Select>
+      </Field>
+      <Field
+        label={gt`Links`}
+        htmlFor={`${id}-links`}
+        hint={
+          unread === null ? (
+            <T>One per line, with a name before it if you like. Agents look here for news.</T>
+          ) : (
+            <span className="text-destructive-foreground">
+              {gt`This line has no https link: ${{ line: unread }}`}
+            </span>
+          )
+        }
+      >
+        <Textarea
+          id={`${id}-links`}
+          rows={4}
+          aria-invalid={unread === null ? undefined : true}
+          placeholder={gt`Plan https://…`}
+          value={form.links}
+          onChange={set("links")}
+        />
+      </Field>
+    </>
+  );
+}
+
 function SpaceFields({
+  details,
+  autoFocusName = true,
   name,
   setName,
   emoji,
@@ -230,6 +387,9 @@ function SpaceFields({
   importance,
   setImportance,
 }: {
+  /** What only a project that exists has, right after its name. */
+  details?: ReactNode;
+  autoFocusName?: boolean;
   name: string;
   setName: (value: string) => void;
   emoji: EmojiDraft;
@@ -248,14 +408,15 @@ function SpaceFields({
       <Field label={gt`Name`} htmlFor={`${id}-name`}>
         <Input
           id={`${id}-name`}
-          aria-label={gt`Space name`}
-          autoFocus
+          aria-label={gt`Project name`}
+          autoFocus={autoFocusName}
           maxLength={200}
           placeholder={gt`Atlas`}
           value={name}
           onChange={(event) => setName(event.target.value)}
         />
       </Field>
+      {details}
       <EmojiField id={`${id}-emoji`} value={emoji} onChange={setEmoji} />
       <SectionField value={section} onChange={setSection} />
       <Field
@@ -275,7 +436,7 @@ function SpaceFields({
       <Field
         label={gt`Importance`}
         htmlFor={`${id}-importance`}
-        hint={<T>Ranks the Space's decisions and its place in the sidebar.</T>}
+        hint={<T>Ranks the project's decisions and its place in the sidebar.</T>}
       >
         <ImportanceSelect id={`${id}-importance`} value={importance} onChange={setImportance} />
       </Field>
@@ -343,11 +504,11 @@ export function NewSpaceDialog({
             <DialogTitle>
               <span className="flex items-center gap-2">
                 <LayoutGridIcon aria-hidden className="size-4" />
-                <T>New Space</T>
+                <T>New project</T>
               </span>
             </DialogTitle>
             <DialogDescription>
-              <T>A Space groups the threads for one piece of work under a lead thread.</T>
+              <T>A project keeps the chats, links and next step for one piece of work.</T>
             </DialogDescription>
           </DialogHeader>
           <DialogPanel>
@@ -404,7 +565,7 @@ export function NewSpaceDialog({
               <T>Cancel</T>
             </Button>
             <Button type="submit" disabled={busy || name.trim() === "" || emojiInvalid}>
-              <T>Create Space</T>
+              <T>Create project</T>
             </Button>
           </DialogFooter>
         </form>
@@ -413,15 +574,18 @@ export function NewSpaceDialog({
   );
 }
 
-/** Name, emoji, section, folders and importance; a new name also renames the T3 group. */
+/** Everything about a project; a new name also renames the T3 group. */
 export function EditSpaceDialog({
   world,
   space,
+  atStep = false,
   open,
   onOpenChange,
 }: {
   world: SpacesWorld;
   space: Space;
+  /** Opens with the next step ready to type in. */
+  atStep?: boolean;
   open: boolean;
   onOpenChange: (open: boolean) => void;
 }) {
@@ -433,12 +597,16 @@ export function EditSpaceDialog({
   const [section, setSection] = useState<SpaceSection>(initialSection);
   const [folders, setFolders] = useState(space.folders.join("\n"));
   const [importance, setImportance] = useState<ImportanceLevel>(initialImportance);
+  const [form, setForm] = useState(() => projectForm(space));
   const [busy, setBusy] = useState(false);
   const [confirmingDelete, setConfirmingDelete] = useState(false);
-  const emojiInvalid = emoji.text.trim() !== "" && emoji.emoji === null;
+  const invalid =
+    name.trim() === "" ||
+    (emoji.text.trim() !== "" && emoji.emoji === null) ||
+    parseLinks(form.links).unread !== null;
   const submit = async (event: FormEvent) => {
     event.preventDefault();
-    if (busy || name.trim() === "" || emojiInvalid) return;
+    if (busy || invalid) return;
     setBusy(true);
     const saved = await operations.edit(space, {
       name,
@@ -447,6 +615,7 @@ export function EditSpaceDialog({
       ...(importance === initialImportance ? {} : { importance }),
       ...(emoji.emoji === space.emoji ? {} : { emoji: emoji.emoji }),
       ...(section === initialSection ? {} : { section }),
+      details: formChanges(space, form),
     });
     setBusy(false);
     if (saved) onOpenChange(false);
@@ -470,12 +639,21 @@ export function EditSpaceDialog({
         <form className="flex min-h-0 flex-col" onSubmit={(event) => void submit(event)}>
           <DialogHeader>
             <DialogTitle>
-              <T>Edit Space</T>
+              <T>Edit project</T>
             </DialogTitle>
           </DialogHeader>
           <DialogPanel>
             <div className="flex flex-col gap-4">
               <SpaceFields
+                autoFocusName={!atStep}
+                details={
+                  <ProjectFields
+                    form={form}
+                    onChange={setForm}
+                    was={space.status}
+                    atStep={atStep}
+                  />
+                }
                 name={name}
                 setName={setName}
                 emoji={emoji}
@@ -510,7 +688,7 @@ export function EditSpaceDialog({
                 onClick={() => setConfirmingDelete(true)}
               >
                 <Trash2Icon aria-hidden />
-                <T>Delete Space</T>
+                <T>Delete project</T>
               </Button>
             )}
             <Button
@@ -521,7 +699,7 @@ export function EditSpaceDialog({
             >
               <T>Cancel</T>
             </Button>
-            <Button type="submit" disabled={busy || name.trim() === "" || emojiInvalid}>
+            <Button type="submit" disabled={busy || invalid}>
               <T>Save</T>
             </Button>
           </DialogFooter>
@@ -572,7 +750,7 @@ export function AddThreadsDialog({
             <DialogTitle>{gt`Add threads to ${{ name: space.name }}`}</DialogTitle>
             <DialogDescription>
               <T>
-                A thread can be in one Space at a time. Picking one from another Space moves it.
+                A thread can be in one project at a time. Picking one from another project moves it.
               </T>
             </DialogDescription>
           </DialogHeader>

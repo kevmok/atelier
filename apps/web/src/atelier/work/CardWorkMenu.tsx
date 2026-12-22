@@ -93,7 +93,9 @@ function NewThreadBody({
       messageLabel={gt`First message`}
       messageHint={
         card.space_id !== null && draft.space === null ? (
-          <T>Sent exactly as written. This card's Space isn't loaded, so pick one if it matters.</T>
+          <T>
+            Sent exactly as written. This card's project isn't loaded, so pick one if it matters.
+          </T>
         ) : (
           <T>Sent exactly as written when you confirm.</T>
         )

@@ -176,7 +176,7 @@ export function nextFormerLeads(
   return oldLead !== null && oldLead !== newLead ? [...next, oldLead] : next;
 }
 
-/** A Space name as a T3 group name: no control characters, at most 80 characters. */
+/** A Project name as a T3 group name: no control characters, at most 80 characters. */
 export function spaceGroupName(name: string): string {
   const clean = Array.from(name.replace(/\p{Cc}+/gu, " ").trim());
   return clean.length > 80 ? clean.slice(0, 80).join("").trimEnd() : clean.join("");

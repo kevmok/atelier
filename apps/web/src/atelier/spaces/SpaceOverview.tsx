@@ -5,6 +5,7 @@ import type { ReactNode } from "react";
 import { Button } from "../../components/ui/button";
 import { Section, StatusDot } from "../ui";
 import type { Space } from "./model";
+import { NextStep, ProjectLinks, SuggestedProject, WhatChanged } from "./ProjectParts";
 import {
   pullRequestTotal,
   type SpaceActivity,
@@ -98,7 +99,7 @@ function CatchUp({
         {needsYou ? (
           <span className="flex items-center gap-2 text-muted-foreground">
             <StatusDot tone="attention" />
-            {gt({ context: "a Space's state" })`Needs you`}
+            {gt({ context: "a project's state" })`Needs you`}
           </span>
         ) : null}
         {lead ? (
@@ -168,7 +169,7 @@ export function SpaceChatList({
       {chats.length === 0 ? (
         <div className="flex flex-wrap items-center gap-3 py-1 text-body text-muted-foreground">
           <span className="min-w-0 flex-1">
-            <T>No threads in this Space yet. Bring in the ones that belong to this work.</T>
+            <T>No threads in this project yet. Bring in the ones that belong to this work.</T>
           </span>
           <Button size="sm" variant="outline" onClick={onAddThreads}>
             <PlusIcon aria-hidden />
@@ -192,7 +193,7 @@ export function SpaceChatList({
       )}
       {members.leadOutsideGroup && members.lead !== null && world.canOperate(members.lead) ? (
         <p className="flex items-center gap-2 text-meta text-muted-foreground">
-          <T>The lead isn't in this Space's thread group yet.</T>
+          <T>The lead isn't in this project's thread group yet.</T>
           <Button
             size="xs"
             variant="ghost"
@@ -251,7 +252,7 @@ export function SpacePullRequestList({
     >
       {total === 0 ? (
         <p className="py-1 text-body text-muted-foreground">
-          <T>No open pull requests in this Space.</T>
+          <T>No open pull requests in this project.</T>
         </p>
       ) : byChat ? (
         <div className="flex flex-col gap-5">
@@ -296,13 +297,14 @@ export function ThreadGroupsOffNote() {
     <p className="flex items-start gap-2 rounded-xl border border-warning/40 bg-warning/8 px-4 py-3 text-body text-warning-foreground">
       <TriangleAlertIcon aria-hidden className="mt-1 size-4 shrink-0" />
       <T>
-        Thread groups are off, so this Space can't see its threads. Turn them on in Settings, Labs.
+        Thread groups are off, so this project can't see its threads. Turn them on in Settings,
+        Labs.
       </T>
     </p>
   );
 }
 
-/** The Overview tab: catch-up, what waits on the user, the first chats and the open PRs. */
+/** The Overview tab: the next step, the catch-up, what waits on the user, chats, PRs and changes. */
 export function SpaceOverview({
   world,
   space,
@@ -313,6 +315,7 @@ export function SpaceOverview({
   needsYou,
   decisions,
   onAddThreads,
+  onEditStep,
   onViewChats,
   onViewPullRequests,
 }: {
@@ -325,6 +328,7 @@ export function SpaceOverview({
   needsYou: boolean;
   decisions: ReactNode;
   onAddThreads: () => void;
+  onEditStep: () => void;
   onViewChats: () => void;
   onViewPullRequests: () => void;
 }) {
@@ -332,14 +336,19 @@ export function SpaceOverview({
   return (
     <div className="flex flex-col gap-10">
       {world.threadGroupsOff ? <ThreadGroupsOffNote /> : null}
-      <CatchUp
-        space={space}
-        lead={lead}
-        activity={activity}
-        needsYou={needsYou}
-        now={world.now}
-        onOpenLead={() => lead && world.openThread(lead)}
-      />
+      {space.status === "suggested" ? <SuggestedProject world={world} space={space} /> : null}
+      <div className="flex flex-col gap-4">
+        <NextStep world={world} space={space} onEdit={onEditStep} />
+        <CatchUp
+          space={space}
+          lead={lead}
+          activity={activity}
+          needsYou={needsYou}
+          now={world.now}
+          onOpenLead={() => lead && world.openThread(lead)}
+        />
+        <ProjectLinks space={space} onOpen={world.openLink} />
+      </div>
       {decisions}
       <SpaceChatList
         world={world}
@@ -358,6 +367,7 @@ export function SpaceOverview({
           onViewAll={onViewPullRequests}
         />
       ) : null}
+      <WhatChanged world={world} space={space} />
     </div>
   );
 }

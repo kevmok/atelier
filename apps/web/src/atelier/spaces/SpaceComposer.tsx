@@ -160,7 +160,7 @@ export function SpaceComposer({
           disabled={disabled || sending}
           placeholder={
             lead === null
-              ? gt`Set a lead to message this Space.`
+              ? gt`Set a lead to message this project.`
               : (placeholder ?? gt`Message ${{ title: lead.title }}`)
           }
           value={text}

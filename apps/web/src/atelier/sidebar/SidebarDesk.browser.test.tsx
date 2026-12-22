@@ -87,12 +87,12 @@ describe("SidebarNav", () => {
       .element(screen.getByRole("button", { name: "Home" }))
       .toHaveAttribute("aria-current", "page");
     await expect
-      .element(screen.getByRole("button", { name: "Spaces" }))
+      .element(screen.getByRole("button", { name: "Projects" }))
       .not.toHaveAttribute("aria-current");
-    await userEvent.click(screen.getByRole("button", { name: "Spaces" }));
+    await userEvent.click(screen.getByRole("button", { name: "Projects" }));
     expect(screen.router!.state.location.pathname).toBe("/spaces");
     await expect
-      .element(screen.getByRole("button", { name: "Spaces" }))
+      .element(screen.getByRole("button", { name: "Projects" }))
       .toHaveAttribute("aria-current", "page");
   });
 });

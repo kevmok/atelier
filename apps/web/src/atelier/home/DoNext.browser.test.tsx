@@ -138,7 +138,7 @@ function LiveHome({ at }: { at: string }) {
         loading={false}
         lastChecked={at}
         connection="online"
-        activeSpaces={[]}
+        projects={[]}
         onOpenSpace={() => {}}
         onOpenAllSpaces={() => {}}
         askBox={null}

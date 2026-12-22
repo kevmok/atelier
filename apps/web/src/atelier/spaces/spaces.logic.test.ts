@@ -32,6 +32,7 @@ import {
   pullRequestTotal,
   threadActivity,
 } from "./spaces.logic";
+import { currentProjects } from "./projects.logic";
 
 const now = new Date(FIXTURE_NOW_MS).toISOString();
 const threads = fixtureSpaceThreads(FIXTURE_NOW_MS);
@@ -178,7 +179,7 @@ describe("lead changes", () => {
 });
 
 describe("helpers", () => {
-  it("makes a valid T3 group name from a Space name", () => {
+  it("makes a valid T3 group name from a Project name", () => {
     expect(spaceGroupName("  Atlas\u0007 run ")).toBe("Atlas  run");
     expect(Array.from(spaceGroupName("x".repeat(120)))).toHaveLength(80);
   });
@@ -283,7 +284,7 @@ describe("spaceCounts", () => {
 
 describe("spaceSections", () => {
   it("puts Work first, files a Space with no section under Work, and keeps the order", () => {
-    const spaces = fixtureSpaces(FIXTURE_NOW_MS).map((space) =>
+    const spaces = currentProjects(fixtureSpaces(FIXTURE_NOW_MS)).map((space) =>
       space.id === SPACE_FIXTURE_IDS.mcp ? { ...space, section: null } : space,
     );
     expect(

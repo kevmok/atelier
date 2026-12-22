@@ -181,7 +181,7 @@ function ComposeStep({
           </Field>
           {world.spaces.length > 0 ? (
             <Field
-              label={gt`Space`}
+              label={gt`Project`}
               htmlFor={`${id}-space`}
               hint={<T>Optional. A queued card or a new thread files under it.</T>}
             >

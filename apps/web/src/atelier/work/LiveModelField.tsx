@@ -40,7 +40,7 @@ export function LiveModelField({ project, value, onChange, disabled }: ModelFiel
   if (shown === null) {
     return (
       <p className="flex h-8 items-center text-xs text-muted-foreground">
-        <T>No provider is ready in this project.</T>
+        <T>No provider is ready in this folder.</T>
       </p>
     );
   }

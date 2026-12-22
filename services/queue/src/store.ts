@@ -34,6 +34,27 @@ import {
 } from "./rules.ts";
 import { createBriefing } from "./briefing.ts";
 import { createChanges } from "./changes.ts";
+import {
+  EMPTY_PROJECT,
+  PROJECT_ROLES,
+  PROJECT_STATUSES,
+  STEP_FIELDS,
+  USER_FIELDS,
+  applyFields,
+  changeLinks,
+  linkKey,
+  logEntries,
+  optLinks,
+  optNotes,
+  optWriter,
+  projectFields,
+  shownLinks,
+  type LogEntry,
+  type ProjectFields,
+  type ProjectLink,
+  type StoredLink,
+  type Writer,
+} from "./projects.ts";
 import { createSettings } from "./settings.ts";
 import { createSweepLog, instant } from "./sweeps.ts";
 import { createUsageLog } from "./usage.ts";
@@ -140,7 +161,7 @@ export type SpaceSection = (typeof SPACE_SECTIONS)[number];
 /** Longest emoji, in code points: room for ZWJ sequences, flags and variation selectors. */
 export const MAX_EMOJI_CODE_POINTS = 16;
 
-export interface Space {
+export interface Space extends ProjectFields {
   id: string;
   name: string;
   /** One emoji shown before the name; null = none. */
@@ -153,9 +174,23 @@ export interface Space {
   importance: number;
   catchup: string | null;
   catchup_at: string | null;
+  links: ProjectLink[];
+  /** The fields the user set by hand, which agents leave alone. */
+  user_set: string[];
+  /** When an agent last looked at the project's sources. */
+  checked_at: string | null;
   created_at: string;
   updated_at: string;
   open_cards?: number;
+}
+
+/** A Space as stored: its links with who added them, and the ones the user removed. */
+type SpaceRow = Omit<Space, "links"> & { links: StoredLink[] };
+
+export interface SpaceLogEntry extends LogEntry {
+  id: number;
+  at: string;
+  by: Writer;
 }
 
 export interface Meeting {
@@ -442,8 +477,8 @@ function cardParams(c: Card): Row {
 
 const CARD_COLUMNS = Object.keys(cardParams({} as Card));
 
-function toSpace(r: Row): Space {
-  const s: Space = {
+function toSpaceRow(r: Row): SpaceRow {
+  const s: SpaceRow = {
     id: r.id as string,
     name: r.name as string,
     emoji: (r.emoji as string | null) ?? null,
@@ -456,12 +491,28 @@ function toSpace(r: Row): Space {
     importance: r.importance as number,
     catchup: (r.catchup as string | null) ?? null,
     catchup_at: (r.catchup_at as string | null) ?? null,
+    status: (PROJECT_STATUSES as readonly unknown[]).includes(r.status)
+      ? (r.status as Space["status"])
+      : "active",
+    role: (PROJECT_ROLES as readonly unknown[]).includes(r.role) ? (r.role as Space["role"]) : null,
+    led_by: (r.led_by as string | null) ?? null,
+    goal: (r.goal as string | null) ?? null,
+    next_step: (r.next_step as string | null) ?? null,
+    next_who: (r.next_who as string | null) ?? null,
+    due: (r.due as string | null) ?? null,
+    due_what: (r.due_what as string | null) ?? null,
+    words: json(r.words, [] as string[]),
+    links: json(r.links, [] as StoredLink[]),
+    user_set: json(r.user_set, [] as string[]),
+    checked_at: (r.checked_at as string | null) ?? null,
     created_at: r.created_at as string,
     updated_at: r.updated_at as string,
   };
   if (r.open_cards !== undefined) s.open_cards = Number(r.open_cards);
   return s;
 }
+
+const publicSpace = (s: SpaceRow): Space => ({ ...s, links: shownLinks(s.links) });
 
 function toMeeting(r: Row): Meeting {
   return {
@@ -1168,21 +1219,23 @@ export function createStore(opts: StoreOptions) {
 
   // ----- spaces -----
 
-  function requireSpace(id: string): Space {
+  function requireSpace(id: string): SpaceRow {
     const row = db.prepare("SELECT * FROM spaces WHERE id = ?").get(id) as Row | undefined;
     if (!row) throw new HttpError(404, "not_found", `no space with id ${id}`);
-    return toSpace(row);
+    return toSpaceRow(row);
   }
 
-  function listSpaces(): Space[] {
+  function spaceRows(): SpaceRow[] {
     const rows = db
       .prepare(
         `SELECT s.*, (SELECT COUNT(*) FROM cards c WHERE c.space_id = s.id AND c.status = 'open') AS open_cards
          FROM spaces s ORDER BY s.importance DESC, s.name`,
       )
       .all() as Row[];
-    return rows.map(toSpace);
+    return rows.map(toSpaceRow);
   }
+
+  const listSpaces = (): Space[] => spaceRows().map(publicSpace);
 
   function openCardCount(spaceId: string): number {
     return Number(
@@ -1194,12 +1247,52 @@ export function createStore(opts: StoreOptions) {
     );
   }
 
-  function getSpace(id: string): Space & { meetings: Meeting[] } {
-    return { ...requireSpace(id), open_cards: openCardCount(id), meetings: listMeetings(id, 20) };
+  /** Newest first. */
+  function listSpaceLog(id: string, limit = 30): SpaceLogEntry[] {
+    return (
+      db
+        .prepare(
+          "SELECT id, at, by, what, text, url FROM space_log WHERE space_id = ? ORDER BY id DESC LIMIT ?",
+        )
+        .all(id, limit) as Row[]
+    ).map((r) => ({
+      id: Number(r.id),
+      at: r.at as string,
+      by: r.by as Writer,
+      what: r.what as LogEntry["what"],
+      text: r.text as string,
+      url: (r.url as string | null) ?? null,
+    }));
+  }
+
+  function addSpaceLog(id: string, by: Writer, entries: readonly LogEntry[], at: string) {
+    const seen = db.prepare(
+      "SELECT 1 FROM space_log WHERE space_id = ? AND what = 'note' AND text = ? AND url IS ?",
+    );
+    const insert = db.prepare(
+      "INSERT INTO space_log (space_id, at, by, what, text, url) VALUES (?, ?, ?, ?, ?, ?)",
+    );
+    let added = 0;
+    for (const e of entries) {
+      // A repeated run reports the same work once.
+      if (e.what === "note" && seen.get(id, e.text, e.url)) continue;
+      insert.run(id, at, by, e.what, e.text, e.url);
+      added += 1;
+    }
+    return added;
+  }
+
+  function getSpace(id: string): Space & { meetings: Meeting[]; log: SpaceLogEntry[] } {
+    return {
+      ...publicSpace(requireSpace(id)),
+      open_cards: openCardCount(id),
+      meetings: listMeetings(id, 20),
+      log: listSpaceLog(id),
+    };
   }
 
   function spaceFields(o: Json, mode: "create" | "patch") {
-    const out: Partial<Space> = {};
+    const out: Partial<SpaceRow> = projectFields(o);
     if (mode === "create") out.name = reqString(o, "name", 200);
     else {
       const n = optString(o, "name", 200);
@@ -1221,7 +1314,21 @@ export function createStore(opts: StoreOptions) {
     return out;
   }
 
-  function writeSpace(s: Space, insert: boolean) {
+  /** The catch-up in a body, with the time it describes; undefined when the body has none. */
+  function catchupFields(o: Json): Pick<SpaceRow, "catchup" | "catchup_at"> | undefined {
+    const catchup = optString(o, "catchup", 4000);
+    if (catchup === undefined) return undefined;
+    const atRaw = optString(o, "at", 64);
+    let at = isoNow(now());
+    if (atRaw) {
+      const d = parseDeadline(atRaw);
+      if (!d || d.kind !== "instant") throw bad("at must be an ISO datetime");
+      at = isoNow(d.ms);
+    }
+    return { catchup: catchup?.trim() ?? null, catchup_at: catchup ? at : null };
+  }
+
+  function writeSpace(s: SpaceRow, insert: boolean) {
     const p: Row = {
       id: s.id,
       name: s.name,
@@ -1233,6 +1340,18 @@ export function createStore(opts: StoreOptions) {
       importance: s.importance,
       catchup: s.catchup,
       catchup_at: s.catchup_at,
+      status: s.status,
+      role: s.role,
+      led_by: s.led_by,
+      goal: s.goal,
+      next_step: s.next_step,
+      next_who: s.next_who,
+      due: s.due,
+      due_what: s.due_what,
+      words: JSON.stringify(s.words),
+      links: JSON.stringify(s.links),
+      user_set: JSON.stringify(s.user_set),
+      checked_at: s.checked_at,
       created_at: s.created_at,
       updated_at: s.updated_at,
     };
@@ -1247,45 +1366,126 @@ export function createStore(opts: StoreOptions) {
     ).run(p);
   }
 
+  /** An agent's suggestion for a project that is already here, dropped ones included. */
+  function knownProject(name: string, links: readonly ProjectLink[]): SpaceRow | null {
+    const keys = new Set(links.map((l) => linkKey(l.url)));
+    return (
+      spaceRows().find(
+        (s) =>
+          s.name.trim().toLowerCase() === name.trim().toLowerCase() ||
+          s.links.some((l) => !l.removed && keys.has(linkKey(l.url))),
+      ) ?? null
+    );
+  }
+
+  /** A project an agent creates is only a suggestion until the user says yes. */
   function createSpace(body: unknown): Space {
     const o = asObject(body);
+    const by = optWriter(o);
     const f = spaceFields(o, "create");
+    const links = optLinks(o, "add_links") ?? [];
+    const catchup = catchupFields(o);
+    const notes = optNotes(o);
     const rawId = optString(o, "id", 64);
     const id = rawId ? rawId.trim() : slugify(f.name!);
     if (!/^[a-z0-9][a-z0-9_-]{0,63}$/.test(id))
       throw bad("id must be lowercase letters, digits, - or _ (max 64)");
     return tx(() => {
+      const known = by === "agent" ? knownProject(f.name!, links) : null;
+      if (known)
+        throw new HttpError(
+          409,
+          "conflict",
+          `project ${known.id} (${known.status}) already covers this`,
+          { space_id: known.id, status: known.status },
+        );
       if (db.prepare("SELECT 1 FROM spaces WHERE id = ?").get(id))
         throw new HttpError(409, "conflict", `space ${id} already exists`);
       const t = isoNow(now());
-      const s: Space = {
+      const s: SpaceRow = {
+        ...EMPTY_PROJECT,
         id,
         name: f.name!,
-        emoji: f.emoji ?? null,
-        section: f.section ?? null,
-        group_id: f.group_id ?? null,
-        lead_thread_id: f.lead_thread_id ?? null,
-        folders: f.folders ?? [],
-        importance: f.importance ?? 0.5,
+        emoji: null,
+        section: null,
+        group_id: null,
+        lead_thread_id: null,
+        folders: [],
+        importance: 0.5,
         catchup: null,
         catchup_at: null,
+        ...stripUndefined(f),
+        ...catchup,
+        ...(by === "agent"
+          ? { status: "suggested" as const, checked_at: t }
+          : { checked_at: null }),
+        links: changeLinks([], by, links, []).links,
+        user_set:
+          by === "user"
+            ? USER_FIELDS.filter((key) => f[key] !== undefined && f[key] !== null).sort()
+            : [],
         created_at: t,
         updated_at: t,
       };
       writeSpace(s, true);
-      emit("space.updated", { change: "created", space: s });
-      return s;
+      addSpaceLog(id, by, notes, t);
+      emit("space.updated", { change: "created", space: publicSpace(s) });
+      return publicSpace(s);
     });
   }
 
-  function patchSpace(id: string, body: unknown): Space {
-    const f = spaceFields(asObject(body), "patch");
+  /**
+   * Changes a project. `by: "agent"` skips what the user set by hand and names those fields in
+   * `kept`; `finished` is the agent's proof that the current step is done, which frees the step.
+   */
+  function patchSpace(
+    id: string,
+    body: unknown,
+  ): { space: Space; changed: string[]; kept: string[] } {
+    const o = asObject(body);
+    const by = optWriter(o);
+    const f = { ...spaceFields(o, "patch"), ...catchupFields(o) };
+    const add = optLinks(o, "add_links") ?? [];
+    const remove = optLinks(o, "remove_links") ?? [];
+    const notes = optNotes(o);
+    const finished = optString(o, "finished", 2000) ?? null;
+    if (by === "agent" && f.status !== undefined)
+      throw bad("only the user changes a project's status; post a card that asks");
     return tx(() => {
-      const s = { ...requireSpace(id), ...stripUndefined(f), updated_at: isoNow(now()) };
-      delete s.open_cards;
+      const row = requireSpace(id);
+      delete row.open_cards;
+      const free = finished === null ? [] : (STEP_FIELDS as readonly string[]);
+      // The finished step's own details go with it, unless this call sets new ones.
+      const cleared: Partial<SpaceRow> =
+        finished === null ? {} : { next_step: null, next_who: null, due: null, due_what: null };
+      const out = applyFields<SpaceRow>(
+        row,
+        { ...cleared, ...stripUndefined(f) },
+        by,
+        row.user_set.filter((key) => !free.includes(key)),
+      );
+      const link = changeLinks(row.links, by, add, remove);
+      const linksChanged = JSON.stringify(link.links) !== JSON.stringify(row.links);
+      const changed = [...out.changed, ...(linksChanged ? ["links"] : [])];
+      const t = isoNow(now());
+      const logged = addSpaceLog(
+        id,
+        by,
+        [...logEntries(row, out.after, link.added, finished), ...notes],
+        t,
+      );
+      const s: SpaceRow = {
+        ...out.after,
+        links: link.links,
+        user_set: out.userSet,
+        checked_at: by === "agent" ? t : row.checked_at,
+        updated_at: changed.length > 0 ? t : row.updated_at,
+      };
       writeSpace(s, false);
-      emit("space.updated", { change: "updated", space: s });
-      return s;
+      // A check that found nothing new is no reason to redraw every open view.
+      if (changed.length > 0 || logged > 0)
+        emit("space.updated", { change: "updated", space: publicSpace(s) });
+      return { space: publicSpace(s), changed, kept: [...out.kept, ...link.kept] };
     });
   }
 
@@ -1300,26 +1500,14 @@ export function createStore(opts: StoreOptions) {
   }
 
   function setCatchup(id: string, body: unknown): Space {
-    const o = asObject(body);
-    const catchup = optString(o, "catchup", 4000);
-    if (catchup === undefined) throw bad("catchup is required (string, or null to clear)");
-    const atRaw = optString(o, "at", 64);
-    let at = isoNow(now());
-    if (atRaw) {
-      const d = parseDeadline(atRaw);
-      if (!d || d.kind !== "instant") throw bad("at must be an ISO datetime");
-      at = isoNow(d.ms);
-    }
+    const fields = catchupFields(asObject(body));
+    if (fields === undefined) throw bad("catchup is required (string, or null to clear)");
     return tx(() => {
-      const s: Space = {
-        ...requireSpace(id),
-        catchup: catchup?.trim() ?? null,
-        catchup_at: catchup ? at : null,
-        updated_at: isoNow(now()),
-      };
+      const s: SpaceRow = { ...requireSpace(id), ...fields, updated_at: isoNow(now()) };
+      delete s.open_cards;
       writeSpace(s, false);
-      emit("space.updated", { change: "catchup", space: s });
-      return s;
+      emit("space.updated", { change: "catchup", space: publicSpace(s) });
+      return publicSpace(s);
     });
   }
 
@@ -1348,7 +1536,7 @@ export function createStore(opts: StoreOptions) {
     const link = optString(o, "link", 2000);
     const linkKey = link ? (canonicalizeLink(link)?.key ?? null) : null;
     return tx(() => {
-      const space = requireSpace(spaceId);
+      const space = publicSpace(requireSpace(spaceId));
       const existingRow = (
         linkKey
           ? db

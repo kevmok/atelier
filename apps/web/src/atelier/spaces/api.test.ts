@@ -92,7 +92,7 @@ it("creates, patches and deletes with JSON bodies", async () => {
 });
 
 it("turns a conflict into a QueueRequestError with the server's message", async () => {
-  stubFetch(409, { error: { message: "A Space named Atlas exists." } });
+  stubFetch(409, { error: { message: "A Project named Atlas exists." } });
   const error = await spacesApi
     .create({
       name: "Atlas",
@@ -106,13 +106,13 @@ it("turns a conflict into a QueueRequestError with the server's message", async 
   expect(error).toMatchObject({
     status: 409,
     reachable: true,
-    detail: "A Space named Atlas exists.",
+    detail: "A Project named Atlas exists.",
   });
 });
 
 it("rejects a reply that is not a Space", async () => {
   stubFetch(200, { space: { id: 4 } });
   await expect(spacesApi.patch("atlas", { name: "Atlas" })).rejects.toMatchObject({
-    detail: "The queue sent back an unreadable Space.",
+    detail: "The queue sent back an unreadable project.",
   });
 });

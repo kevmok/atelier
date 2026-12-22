@@ -53,7 +53,7 @@ function SpaceFilesEmpty() {
             <T>No folders yet</T>
           </EmptyTitle>
           <EmptyDescription>
-            <T>Add folders in Edit Space to see their files here.</T>
+            <T>Add folders in Edit project to see their files here.</T>
           </EmptyDescription>
         </EmptyHeader>
       </Empty>

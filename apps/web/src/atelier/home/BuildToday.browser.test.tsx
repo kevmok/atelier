@@ -138,7 +138,7 @@ function Live({ start, open = true }: { start: BuildStart; open?: boolean }) {
       loading={false}
       lastChecked="2026-12-22T15:10:00Z"
       connection="online"
-      activeSpaces={[]}
+      projects={[]}
       onOpenSpace={() => {}}
       onOpenAllSpaces={() => {}}
       askBox={null}

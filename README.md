@@ -19,7 +19,7 @@ Use **T3 Code Stable 0.1.17**, Git, Node.js 26.14.0, and [Vite+](https://viteplu
 
 Save your drafts. If you already use a custom frontend, note its folder so you can return to it. In T3 Code, choose **View → Use Custom Frontend…**, select the printed `dist/demo` folder, and choose **Trust and Use** only if you trust the source. This reloads the window. To switch back, choose **View → Restore Bundled Frontend** or select your old folder.
 
-In **Home**, pick a meeting in progress, edit the sample notes, and open **Discuss in T3**. Check the draft before going back to your notes. Try a decision card, then browse **Spaces** and **Pulse**. Atelier simulates demo actions. Sample notes can stay on this device. The usual T3 project, chat, and terminal controls are still live.
+In **Home**, pick a meeting in progress, edit the sample notes, and open **Discuss in T3**. Check the draft before going back to your notes. Try a decision card, then browse **Projects** and **Pulse**. Atelier simulates demo actions. Sample notes can stay on this device. The usual T3 project, chat, and terminal controls are still live.
 
 ## Use your own work
 
@@ -77,13 +77,13 @@ node atelier.mjs setup --from ~/atelier-settings.json
 node atelier.mjs setup --from ~/atelier-settings.json --save
 ```
 
-Continue with `plan`, `start`, `status`, and `build` above. Reconnect your own accounts. The export carries preferences only. T3 history, account sessions, cards, Spaces, and meeting notes stay on the original machine. Use the [example profile](templates/profile.example.json) for a coworker.
+Continue with `plan`, `start`, `status`, and `build` above. Reconnect your own accounts. The export carries preferences only. T3 history, account sessions, cards, projects, and meeting notes stay on the original machine. Use the [example profile](templates/profile.example.json) for a coworker.
 
 ## Keep the setup private
 
 - Share a clean clone or a Git archive. Keep `.work/`, `dist/`, personal profiles, and database backups private. The personal frontend contains your display name, workspace, hours, time zone, and selected apps and workflows.
 - The queue and MCP server listen on this machine at ports `4510` and `4511` by default. Local software can access them. Keep them off shared networks. Each person should run their own copy. All profiles using the same Compose project share one local database.
-- The [services](services/README.md) keep cards, Spaces, and the Home brief in a Docker volume. Home keeps personal meeting notes and your day plan in local app storage. Review anything you include in a thread before sharing it with an agent.
+- The [services](services/README.md) keep cards, projects, and the Home brief in a Docker volume. Home keeps personal meeting notes and your day plan in local app storage. Review anything you include in a thread before sharing it with an agent.
 - To change settings, run `node atelier.mjs setup --replace`. Check the preview and confirm. Setup backs up the previous profile. Run `start` and `build` again. If ports changed, update the MCP address. An existing Desk thread retains its earlier instructions, so tell it about changed permissions or start a fresh Desk.
 - To pause services run `node atelier.mjs stop`. Running services restart with the Docker engine. Enable your Docker app at login if you want that after a restart. Use `status` to check.
 - If your desktop version differs, stay on the bundled frontend until you have a matching release. If an interrupted build left `.work/building`, first check that no build is still running. Move the disposable `.work` folder aside to retry a clean build.

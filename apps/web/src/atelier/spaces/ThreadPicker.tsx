@@ -30,7 +30,7 @@ export function ThreadPicker({
   label: string;
   /** Lets a surrounding `<label htmlFor>` focus the search field. */
   inputId?: string;
-  /** Other Spaces' leads: thread id to Space name. */
+  /** Other Spaces' leads: thread id to Project name. */
   leads?: ReadonlyMap<string, string>;
 }) {
   const gt = useGT();

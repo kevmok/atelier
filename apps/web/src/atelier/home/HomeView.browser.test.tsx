@@ -91,7 +91,7 @@ function Home({ items, ask = askBox }: { items: ReadonlyArray<HomeCardItem>; ask
         items={items}
         loading={false}
         lastChecked={null}
-        activeSpaces={[]}
+        projects={[]}
         onOpenSpace={() => {}}
         onOpenAllSpaces={() => {}}
         askBox={ask}
@@ -232,7 +232,7 @@ function EveningHome({ partial = false, target }: { partial?: boolean; target?: 
         lastChecked={at}
         target={target}
         connection="online"
-        activeSpaces={[]}
+        projects={[]}
         onOpenSpace={() => {}}
         onOpenAllSpaces={() => {}}
         askBox={askBox}

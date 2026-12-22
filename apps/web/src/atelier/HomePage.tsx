@@ -8,7 +8,6 @@ import { isElectron } from "~/env";
 import { SidebarInset } from "../components/ui/sidebar";
 import { WorkspacePageHeader } from "../components/WorkspacePageHeader";
 import { workspaceAreaProps } from "../lib/workspaceFocus";
-import { useComposerDraftStore } from "../composerDraftStore";
 import { useAllEnvironmentShellsBootstrapped, useProjects } from "../state/entities";
 import { buildThreadRouteParams } from "../threadRoutes";
 import { useDesk, type DeskState } from "./desk/desk";
@@ -24,7 +23,7 @@ import type { BuildStart } from "./home/BuildToday";
 import { ClosedForYou } from "./home/ClosedForYou";
 import { spaceForThread } from "./home/cardMeta.logic";
 import { CardSpacesProvider } from "./home/cardParts";
-import { activeSpaceRows, cardAnchorId, queueItem as queueRow } from "./home/home.logic";
+import { cardAnchorId, queueItem as queueRow } from "./home/home.logic";
 import { HomeView, type HomeCardItem } from "./home/HomeView";
 import { ThreadTriageProvider } from "./home/threadTriage";
 import { emptySweep, type BuildIdea, type GuideItem, type Meeting } from "./home/sweep.logic";
@@ -57,6 +56,7 @@ import { useQueueCardActions } from "./queue/QueueCardList";
 import { createQueueStore, visibleCards } from "./queue/store";
 import { useLiveQueueEnv } from "./queue/useLiveQueueEnv";
 import type { Space } from "./spaces/model";
+import { projectRows, suggestedProjects } from "./spaces/projects.logic";
 import {
   sharedFixtureSpaces,
   useFixtureSpacesWorld,
@@ -68,6 +68,7 @@ import { LiveAgentStrip } from "./turns/AgentStrip";
 import { withoutCoveredAsks } from "./turns/coveredCards.logic";
 import { track, useTimeOnPage } from "./usage";
 import { openCapture } from "./work/CaptureDialogHost";
+import { draftInThread } from "./work/draftInThread";
 
 const NO_DELEGATED_THREADS: ReadonlySet<string> = new Set();
 
@@ -147,12 +148,7 @@ function buildStartFrom(env: QueueCardEnv, world: SpacesWorld): BuildStart {
     threadTitle: (threadId) => env.lookupThread(threadId)?.title ?? null,
     openThread: (threadId, text) => {
       const thread = world.threads.find(({ id }) => id === threadId);
-      if (thread && text !== null) {
-        const drafts = useComposerDraftStore.getState();
-        const ref = { environmentId: thread.environmentId, threadId: thread.id };
-        // Something half-written there is the user's own, so it stays.
-        if (!drafts.getComposerDraft(ref)?.prompt.trim()) drafts.setPrompt(ref, text);
-      }
+      if (thread && text !== null) draftInThread(thread, text);
       env.openThread(threadId);
     },
     newThread: (text) => openCapture({ text }),
@@ -211,7 +207,8 @@ function LiveHome({ target }: { target?: string | undefined }) {
           loading={!bootstrapped || connection === "connecting"}
           lastChecked={lastChecked}
           sweep={sweep}
-          activeSpaces={activeSpaceRows(world.spaces, world.threads, world.now)}
+          projects={projectRows(world.spaces, world.threads, world.now)}
+          suggestedProjects={suggestedProjects(world.spaces).length}
           onOpenSpace={world.openSpace}
           onOpenAllSpaces={world.openSpaces}
           agents={<LiveAgentStrip />}
@@ -412,7 +409,8 @@ function FixtureHome() {
             <T>Sample data. Nothing is sent.</T>
           </span>
         }
-        activeSpaces={activeSpaceRows(world.spaces, world.threads, world.now)}
+        projects={projectRows(world.spaces, world.threads, world.now)}
+        suggestedProjects={suggestedProjects(world.spaces).length}
         onOpenSpace={world.openSpace}
         onOpenAllSpaces={world.openSpaces}
         closed={

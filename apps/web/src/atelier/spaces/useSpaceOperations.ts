@@ -29,6 +29,8 @@ export interface SpaceEdit {
   readonly importance?: number;
   readonly emoji?: string | null;
   readonly section?: SpaceSection;
+  /** The project's own fields the user changed. */
+  readonly details?: SpacePatch;
 }
 
 /**
@@ -48,7 +50,7 @@ export function useSpaceOperations(world: SpacesWorld) {
         isQueueRequestError(cause) && !cause.reachable
           ? gt`The queue server isn't reachable.`
           : isQueueRequestError(cause) && cause.status === 409
-            ? gt`A Space with that name already exists.`
+            ? gt`A project with that name already exists.`
             : cause instanceof Error
               ? cause.message
               : String(cause),
@@ -70,7 +72,7 @@ export function useSpaceOperations(world: SpacesWorld) {
   const ensureGroup = async (space: Space) => {
     const group = spaceGroup(space);
     if (group !== null) return { space, group };
-    const next = await patch(space, { group_id: randomUUID() }, gt`Couldn't update the Space`);
+    const next = await patch(space, { group_id: randomUUID() }, gt`Couldn't update the project`);
     if (next === null) return null;
     return { space: next, group: spaceGroup(next)! };
   };
@@ -118,7 +120,43 @@ export function useSpaceOperations(world: SpacesWorld) {
     return results.every((result) => result !== null);
   };
 
+  /** Makes one change and says so, with Undo. */
+  const change = async (space: Space, changes: SpacePatch, title: string, undo: SpacePatch) => {
+    if ((await patch(space, changes, gt`Couldn't update the project`)) === null) return;
+    const toastId = toastManager.add({
+      type: "success",
+      title,
+      description: space.name,
+      timeout: 8000,
+      actionProps: {
+        children: gt`Undo`,
+        onClick: () => {
+          toastManager.close(toastId);
+          void patch(space, undo, gt`Couldn't update the project`);
+        },
+      },
+    });
+  };
+
   return {
+    /** The next step is done. Agents look for the one after it. */
+    finishStep: (space: Space) =>
+      change(space, { finished: "user" }, gt`Step done`, {
+        next_step: space.next_step,
+        next_who: space.next_who,
+        due: space.due,
+        due_what: space.due_what,
+      }),
+
+    /** The user's answer to "is this yours?". A no is kept, so no agent asks again. */
+    confirm: (space: Space, yours: boolean) =>
+      change(
+        space,
+        { status: yours ? "active" : "dropped" },
+        yours ? gt`Added to your projects` : gt`Won't be suggested again`,
+        { status: "suggested" },
+      ),
+
     create: async (input: NewSpaceInput): Promise<Space | null> => {
       const name = input.name.trim();
       const group = { id: randomUUID(), name: spaceGroupName(name) };
@@ -134,7 +172,7 @@ export function useSpaceOperations(world: SpacesWorld) {
           importance: input.importance,
         });
       } catch (cause) {
-        fail(gt`Couldn't create the Space`, cause);
+        fail(gt`Couldn't create the project`, cause);
         return null;
       }
       storeSpace(world.store, space);
@@ -186,8 +224,9 @@ export function useSpaceOperations(world: SpacesWorld) {
           ...(edit.importance === undefined ? {} : { importance: edit.importance }),
           ...(edit.emoji === undefined ? {} : { emoji: edit.emoji }),
           ...(edit.section === undefined ? {} : { section: edit.section }),
+          ...edit.details,
         },
-        gt`Couldn't save the Space`,
+        gt`Couldn't save the project`,
       );
       if (next === null) return false;
       const group = spaceGroup(next);
@@ -204,7 +243,7 @@ export function useSpaceOperations(world: SpacesWorld) {
       try {
         await world.transport.remove(space.id);
       } catch (cause) {
-        fail(gt`Couldn't delete the Space`, cause);
+        fail(gt`Couldn't delete the project`, cause);
         return false;
       }
       dropSpace(world.store, space.id);

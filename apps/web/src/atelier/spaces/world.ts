@@ -24,6 +24,9 @@ import { threadEnvironment } from "../../state/threads";
 import { useOrchestrationCommand } from "../../state/use-orchestration-command";
 import { buildThreadRouteParams } from "../../threadRoutes";
 import type { CardActionResult } from "../NeedsYouCard";
+import { slackApp } from "../queue/slackApp";
+import { openCapture } from "../work/CaptureDialogHost";
+import { draftInThread } from "../work/draftInThread";
 import { spacesApi, type SpacesTransport } from "./api";
 import {
   createMemorySpacesTransport,
@@ -34,7 +37,7 @@ import {
 } from "./fixtures";
 import { useLeadMessageSender, type LeadAttachment } from "./leadMessage";
 import type { Space } from "./model";
-import { nextFormerLeads, sameThreadGroup } from "./spaces.logic";
+import { nextFormerLeads, sameThreadGroup, spaceMembers } from "./spaces.logic";
 import {
   createSpacesStore,
   useLiveSpacesStore,
@@ -69,6 +72,10 @@ export interface SpacesWorld {
   readonly openSpaces: () => void;
   readonly openHome: () => void;
   readonly openPullRequest: (url: string) => void;
+  /** A project's link: Slack in its app, the rest in the browser. */
+  readonly openLink: (url: string) => void;
+  /** Opens the lead chat with `text` written, or a new thread without a lead. Nothing is sent. */
+  readonly startWork: (space: Space, text: string) => void;
   readonly sendToLead: (
     lead: EnvironmentThreadShell,
     text: string,
@@ -129,6 +136,14 @@ export function useLiveSpacesWorld(): SpacesWorld {
   const setGroups = useLiveSetGroups();
   const sendToLead = useLeadMessageSender();
   const openInBrowser = useOpenInSystemBrowser(null);
+  const openThread = (thread: EnvironmentThreadShell) =>
+    void navigate({
+      to: "/$environmentId/$threadId",
+      params: buildThreadRouteParams({
+        environmentId: thread.environmentId,
+        threadId: thread.id,
+      }),
+    });
   return {
     fixtures: false,
     status,
@@ -148,18 +163,24 @@ export function useLiveSpacesWorld(): SpacesWorld {
     canOperate: (thread) =>
       readEnvironmentScope(thread.environmentId, AuthOrchestrationOperateScope),
     setGroups,
-    openThread: (thread) =>
-      void navigate({
-        to: "/$environmentId/$threadId",
-        params: buildThreadRouteParams({
-          environmentId: thread.environmentId,
-          threadId: thread.id,
-        }),
-      }),
+    openThread,
     openSpace: (spaceId) => void navigate({ to: "/spaces/$spaceId", params: { spaceId } }),
     openSpaces: () => void navigate({ to: "/spaces" }),
     openHome: () => void navigate({ to: "/home" }),
     openPullRequest: (url) => void openInBrowser(url).catch(() => undefined),
+    openLink: (url) => {
+      const inApp = /^https:\/\/([^/]+\.)?slack\.com\//.test(url) ? slackApp?.open(url) : undefined;
+      void Promise.resolve(inApp ?? false)
+        .then((opened) => (opened ? undefined : openInBrowser(url)))
+        .catch(() => undefined);
+    },
+    startWork: (space, text) => {
+      const { lead } = spaceMembers(space, threads);
+      if (lead === null || !readEnvironmentScope(lead.environmentId, AuthOrchestrationOperateScope))
+        return openCapture({ text, spaceId: space.id });
+      draftInThread(lead, text);
+      openThread(lead);
+    },
     sendToLead,
   };
 }
@@ -172,6 +193,8 @@ export type SpacesWorldCall =
   | { readonly type: "open-spaces" }
   | { readonly type: "open-home" }
   | { readonly type: "open-pull-request"; readonly url: string }
+  | { readonly type: "open-link"; readonly url: string }
+  | { readonly type: "start-work"; readonly spaceId: string; readonly text: string }
   | {
       readonly type: "send";
       readonly threadId: string;
@@ -312,6 +335,8 @@ export function useFixtureSpacesWorld(fixture: FixtureSpaces): SpacesWorld {
         void navigate({ to: "/home", search: profile.demo ? {} : { fixtures: true } });
     },
     openPullRequest: (url) => onCall({ type: "open-pull-request", url }),
+    openLink: (url) => onCall({ type: "open-link", url }),
+    startWork: (space, text) => onCall({ type: "start-work", spaceId: space.id, text }),
     sendToLead: async (lead, text, attachments) => {
       onCall({
         type: "send",

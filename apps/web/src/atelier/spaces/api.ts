@@ -1,5 +1,13 @@
 import { QueueRequestError, request } from "../queue/api";
-import { parseSpace, readSpaceList, type Space, type SpaceDraft, type SpacePatch } from "./model";
+import {
+  parseSpace,
+  readProjectLog,
+  readSpaceList,
+  type ProjectLogEntry,
+  type Space,
+  type SpaceDraft,
+  type SpacePatch,
+} from "./model";
 
 /** The Space reads and writes. Fixtures implement it in memory; the live one is `spacesApi`. */
 export interface SpacesTransport {
@@ -19,7 +27,7 @@ function unreadable(what: string): QueueRequestError {
 
 function readSpace(body: unknown): Space {
   const space = parseSpace((body as { space?: unknown } | null)?.space);
-  if (space === null) throw unreadable("Space");
+  if (space === null) throw unreadable("project");
   return space;
 }
 
@@ -28,7 +36,7 @@ const spacePath = (id: string) => `/spaces/${encodeURIComponent(id)}`;
 export const spacesApi: SpacesTransport = {
   list: async () => {
     const spaces = readSpaceList(await request("/spaces"));
-    if (spaces === null) throw unreadable("list of Spaces");
+    if (spaces === null) throw unreadable("list of projects");
     return spaces;
   },
   create: async (draft) => readSpace(await request("/spaces", { method: "POST", body: draft })),
@@ -38,3 +46,8 @@ export const spacesApi: SpacesTransport = {
     await request(spacePath(id), { method: "DELETE", body: {} });
   },
 };
+
+/** What changed on the project, newest first. */
+export async function fetchProjectLog(id: string): Promise<ReadonlyArray<ProjectLogEntry>> {
+  return readProjectLog(await request(spacePath(id)));
+}

@@ -33,12 +33,12 @@ const SHOWN_ROWS = 6;
 function useStateWords(): Record<AttentionStatus, string> {
   const gt = useGT();
   return {
-    approval: gt({ context: "thread state in the sidebar, after the Space name" })`needs your ok`,
-    input: gt({ context: "thread state in the sidebar, after the Space name" })`asked a question`,
-    asked: gt({ context: "thread state in the sidebar, after the Space name" })`asked a question`,
-    request: gt({ context: "thread state in the sidebar, after the Space name" })`guest request`,
-    failed: gt({ context: "thread state in the sidebar, after the Space name" })`failed`,
-    limited: gt({ context: "thread state in the sidebar, after the Space name" })`hit a limit`,
+    approval: gt({ context: "thread state in the sidebar, after the Project name" })`needs your ok`,
+    input: gt({ context: "thread state in the sidebar, after the Project name" })`asked a question`,
+    asked: gt({ context: "thread state in the sidebar, after the Project name" })`asked a question`,
+    request: gt({ context: "thread state in the sidebar, after the Project name" })`guest request`,
+    failed: gt({ context: "thread state in the sidebar, after the Project name" })`failed`,
+    limited: gt({ context: "thread state in the sidebar, after the Project name" })`hit a limit`,
   };
 }
 

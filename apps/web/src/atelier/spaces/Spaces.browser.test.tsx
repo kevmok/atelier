@@ -105,7 +105,7 @@ it("remembers the sample sidebar state separately from the live sidebar", async 
   const { fixture } = setup();
   const live = localStorage.getItem("atelier:sidebar-spaces-expanded");
   await using screen = await render(sidebar(fixture));
-  await userEvent.click(screen.getByRole("button", { name: /^Spaces/ }));
+  await userEvent.click(screen.getByRole("button", { name: /^Projects/ }));
   await expect
     .element(screen.getByRole("button", { name: "Atlas", exact: true }))
     .not.toBeInTheDocument();
@@ -117,11 +117,11 @@ it("creates a Space with a fresh group and puts the lead in it", async () => {
   const { calls, fixture } = setup();
   await using screen = await render(sidebar(fixture));
 
-  await userEvent.click(screen.getByRole("button", { name: "New Space" }));
-  await userEvent.fill(page.getByRole("textbox", { name: "Space name" }), "Research");
+  await userEvent.click(screen.getByRole("button", { name: "New project" }));
+  await userEvent.fill(page.getByRole("textbox", { name: "Project name" }), "Research");
   await userEvent.fill(page.getByRole("textbox", { name: "Folders" }), "/tmp/a\n/tmp/b");
   await userEvent.click(page.getByRole("option", { name: /Customer interview outline/ }));
-  await userEvent.click(page.getByRole("button", { name: "Create Space" }));
+  await userEvent.click(page.getByRole("button", { name: "Create project" }));
 
   await expect.element(screen.getByRole("button", { name: "Research", exact: true })).toBeVisible();
   const create = calls.find((call) => call.type === "create");
@@ -145,7 +145,7 @@ it("picks threads with the keyboard: one tab stop, arrows, Space", async () => {
   const { fixture } = setup();
   await using screen = await render(sidebar(fixture));
 
-  await userEvent.click(screen.getByRole("button", { name: "New Space" }));
+  await userEvent.click(screen.getByRole("button", { name: "New project" }));
   // The label is wired to the search field, so clicking it focuses the field.
   await userEvent.click(page.getByText("Lead thread", { exact: true }));
   await expect.element(page.getByRole("textbox", { name: "Search threads" })).toHaveFocus();
@@ -260,7 +260,7 @@ it("removes a thread from the Space and adds threads from the picker", async () 
   await userEvent.click(
     screen.getByRole("button", { name: "Actions for Dashboard feedback call prep" }),
   );
-  await userEvent.click(page.getByRole("menuitem", { name: "Remove from Space" }));
+  await userEvent.click(page.getByRole("menuitem", { name: "Remove from project" }));
   await expect
     .element(chats.getByRole("button", { name: "Dashboard feedback call prep" }))
     .not.toBeInTheDocument();
@@ -284,8 +284,8 @@ it("renames the Space and its T3 group on every member", async () => {
   const { calls, fixture } = setup();
   await using screen = await render(overview(fixture));
 
-  await userEvent.click(screen.getByRole("button", { name: "Edit Space" }));
-  await userEvent.fill(page.getByRole("textbox", { name: "Space name" }), "Atlas account");
+  await userEvent.click(screen.getByRole("button", { name: "Edit project" }));
+  await userEvent.fill(page.getByRole("textbox", { name: "Project name" }), "Atlas account");
   await userEvent.click(page.getByRole("button", { name: "Save" }));
 
   await expect
@@ -329,8 +329,8 @@ it("Enter in the picker's search picks the match instead of creating the Space",
   const { calls, fixture } = setup();
   await using screen = await render(sidebar(fixture));
 
-  await userEvent.click(screen.getByRole("button", { name: "New Space" }));
-  await userEvent.fill(page.getByRole("textbox", { name: "Space name" }), "Research");
+  await userEvent.click(screen.getByRole("button", { name: "New project" }));
+  await userEvent.fill(page.getByRole("textbox", { name: "Project name" }), "Research");
   await userEvent.fill(page.getByRole("textbox", { name: "Search threads" }), "interview");
   await userEvent.keyboard("{Enter}");
 
@@ -338,7 +338,7 @@ it("Enter in the picker's search picks the match instead of creating the Space",
     .element(page.getByRole("option", { name: /Customer interview outline/ }))
     .toHaveAttribute("aria-selected", "true");
   expect(calls.some((call) => call.type === "create")).toBe(false);
-  await userEvent.click(page.getByRole("button", { name: "Create Space" }));
+  await userEvent.click(page.getByRole("button", { name: "Create project" }));
   await expect.element(screen.getByRole("button", { name: "Research", exact: true })).toBeVisible();
   expect(calls.find((call) => call.type === "create")).toMatchObject({
     body: { name: "Research", lead_thread_id: T.loose },
@@ -440,8 +440,8 @@ it("renames the members a partial failure skipped when Save is pressed again", a
   await using screen = await render(overview(fixture));
   fixture.refuseGroupChanges.add(T.atlasFeedback);
 
-  await userEvent.click(screen.getByRole("button", { name: "Edit Space" }));
-  await userEvent.fill(page.getByRole("textbox", { name: "Space name" }), "Atlas account");
+  await userEvent.click(screen.getByRole("button", { name: "Edit project" }));
+  await userEvent.fill(page.getByRole("textbox", { name: "Project name" }), "Atlas account");
   await userEvent.click(page.getByRole("button", { name: "Save" }));
   await expect.element(page.getByText("Some threads could not be updated")).toBeVisible();
   toastManager.close();
@@ -489,10 +489,10 @@ it("clears another Space's lead when a new Space takes it as its lead", async ()
   const { calls, fixture } = setup();
   await using screen = await render(sidebar(fixture));
 
-  await userEvent.click(screen.getByRole("button", { name: "New Space" }));
-  await userEvent.fill(page.getByRole("textbox", { name: "Space name" }), "Research");
+  await userEvent.click(screen.getByRole("button", { name: "New project" }));
+  await userEvent.fill(page.getByRole("textbox", { name: "Project name" }), "Research");
   await userEvent.click(page.getByRole("option", { name: /Refresh the Beacon report/ }));
-  await userEvent.click(page.getByRole("button", { name: "Create Space" }));
+  await userEvent.click(page.getByRole("button", { name: "Create project" }));
 
   await expect.element(screen.getByRole("button", { name: "Research", exact: true })).toBeVisible();
   expect(calls).toContainEqual({
@@ -508,7 +508,7 @@ it("moves between tabs with clicks, arrow keys and View all", async () => {
   await using screen = await render(
     overview(fixture, SPACE_FIXTURE_IDS.atlas, "overview", (tab) => tabs.push(tab)),
   );
-  const list = screen.getByRole("tablist", { name: "Space sections" });
+  const list = screen.getByRole("tablist", { name: "Project sections" });
   await expect
     .element(list.getByRole("tab", { name: /^Overview/ }))
     .toHaveAttribute("aria-selected", "true");
@@ -579,14 +579,16 @@ it("uses the placeholder it is given, else names the lead", async () => {
   await screen.rerender(
     <SpaceComposer lead={null} canSend onSend={onSend} placeholder="Ask Desk anything…" />,
   );
-  await expect.element(textbox).toHaveAttribute("placeholder", "Set a lead to message this Space.");
+  await expect
+    .element(textbox)
+    .toHaveAttribute("placeholder", "Set a lead to message this project.");
 });
 
 it("lists Spaces under Work and Personal with their catch-up and counts", async () => {
   const { calls, fixture } = setup();
   await using screen = await render(spacesIndex(fixture));
 
-  await expect.element(screen.getByRole("heading", { name: "Spaces", level: 1 })).toBeVisible();
+  await expect.element(screen.getByRole("heading", { name: "Projects", level: 1 })).toBeVisible();
   const work = screen.getByRole("region", { name: "Work" });
   const personal = screen.getByRole("region", { name: "Personal" });
   expect(
@@ -604,7 +606,7 @@ it("lists Spaces under Work and Personal with their catch-up and counts", async 
   const atlas = work.getByRole("button", { name: "Atlas", exact: true });
   // One thread asks a question and two decisions are open; the lead is running.
   await expect.element(atlas).toHaveAccessibleDescription(/3 need you · 1 running/);
-  await expect.element(atlas).toHaveAccessibleDescription(/The weekly report/);
+  await expect.element(atlas).toHaveAccessibleDescription(/Choose the chart layout/);
   await expect
     .element(work.getByRole("button", { name: "Roadmap update" }))
     .toHaveAccessibleDescription(/No catch-up yet\. Quiet/);
@@ -617,12 +619,12 @@ it("creates a Space from the index with an emoji and a section", async () => {
   const { calls, fixture } = setup();
   await using screen = await render(spacesIndex(fixture));
 
-  await userEvent.click(screen.getByRole("button", { name: "New Space" }));
-  await userEvent.fill(page.getByRole("textbox", { name: "Space name" }), "Research");
+  await userEvent.click(screen.getByRole("button", { name: "New project" }));
+  await userEvent.fill(page.getByRole("textbox", { name: "Project name" }), "Research");
   await userEvent.click(page.getByRole("button", { name: "Use ⚔️" }));
-  await expect.element(page.getByRole("textbox", { name: "Space emoji" })).toHaveValue("⚔️");
+  await expect.element(page.getByRole("textbox", { name: "Project emoji" })).toHaveValue("⚔️");
   await userEvent.click(page.getByRole("radio", { name: "Personal" }));
-  await userEvent.click(page.getByRole("button", { name: "Create Space" }));
+  await userEvent.click(page.getByRole("button", { name: "Create project" }));
 
   await expect
     .element(
@@ -640,8 +642,8 @@ it("edits the emoji and section, sending only what changed", async () => {
   const { calls, fixture } = setup();
   await using screen = await render(overview(fixture));
 
-  await userEvent.click(screen.getByRole("button", { name: "Edit Space" }));
-  const emoji = page.getByRole("textbox", { name: "Space emoji" });
+  await userEvent.click(screen.getByRole("button", { name: "Edit project" }));
+  const emoji = page.getByRole("textbox", { name: "Project emoji" });
   await expect.element(emoji).toHaveValue("💾");
   await userEvent.fill(emoji, "not an emoji");
   await expect.element(page.getByText("Use one emoji, or leave it empty.")).toBeVisible();
@@ -679,14 +681,14 @@ it("shows an older queue's refusal of the new fields instead of failing", async 
   };
   await using screen = await render(spacesIndex(fixture));
 
-  await userEvent.click(screen.getByRole("button", { name: "New Space" }));
-  await userEvent.fill(page.getByRole("textbox", { name: "Space name" }), "Research");
+  await userEvent.click(screen.getByRole("button", { name: "New project" }));
+  await userEvent.fill(page.getByRole("textbox", { name: "Project name" }), "Research");
   await userEvent.click(page.getByRole("button", { name: "Use ⚔️" }));
-  await userEvent.click(page.getByRole("button", { name: "Create Space" }));
+  await userEvent.click(page.getByRole("button", { name: "Create project" }));
 
-  await expect.element(page.getByText("Couldn't create the Space")).toBeVisible();
+  await expect.element(page.getByText("Couldn't create the project")).toBeVisible();
   await expect.element(page.getByText("Unknown field: emoji")).toBeVisible();
   // The dialog stays open with what was typed, so it can be sent again.
-  await expect.element(page.getByRole("textbox", { name: "Space name" })).toHaveValue("Research");
+  await expect.element(page.getByRole("textbox", { name: "Project name" })).toHaveValue("Research");
   toastManager.close();
 });

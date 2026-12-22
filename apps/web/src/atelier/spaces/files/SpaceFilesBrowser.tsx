@@ -324,7 +324,7 @@ function FolderSection(props: {
             <T>Folder not found</T>
           </p>
           <p className="mt-0.5 text-meta text-muted-foreground">
-            <T>It may have moved or been renamed. Fix the path in Edit Space.</T>
+            <T>It may have moved or been renamed. Fix the path in Edit project.</T>
           </p>
         </div>
       ) : listing.status === "error" ? (

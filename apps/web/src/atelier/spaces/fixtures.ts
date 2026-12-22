@@ -20,7 +20,8 @@ import { fixtureThreadShells } from "../fixtures";
 import { fixtureQueueCards, QUEUE_FIXTURE_IDS } from "../queue/fixtures";
 import type { QueueCard } from "../queue/model";
 import type { SpacesTransport } from "./api";
-import { applySpace, type Space } from "./model";
+import { addDays, centralDate } from "../queue/time.logic";
+import { applySpace, type ProjectLogEntry, type Space } from "./model";
 
 const ENVIRONMENT_ID = EnvironmentId.make("env-fixture");
 const PROVIDER = ProviderInstanceId.make("claudeAgent");
@@ -32,6 +33,8 @@ export const SPACE_FIXTURE_IDS = {
   mcp: "launch-kit",
   roadmap: "roadmap-update",
   personal: "workspace",
+  suggested: "customer-survey",
+  done: "winter-launch",
 } as const;
 
 export const SPACE_FIXTURE_THREADS = {
@@ -265,9 +268,24 @@ export function fixtureSpaceThreads(nowMs: number): ReadonlyArray<EnvironmentThr
   ];
 }
 
+const EMPTY_DETAILS = {
+  status: "active",
+  role: null,
+  led_by: null,
+  goal: null,
+  next_step: null,
+  next_who: null,
+  due: null,
+  due_what: null,
+  links: [],
+  checked_at: null,
+} as const satisfies Partial<Space>;
+
 export function fixtureSpaces(nowMs: number): ReadonlyArray<Space> {
+  const day = (days: number) => addDays(centralDate(nowMs), days);
   const at = (minutesAgo: number) => new Date(nowMs - minutesAgo * MINUTE_MS).toISOString();
   const space = (input: Partial<Space> & Pick<Space, "id" | "name" | "importance">): Space => ({
+    ...EMPTY_DETAILS,
     emoji: null,
     section: null,
     group_id: null,
@@ -294,6 +312,17 @@ export function fixtureSpaces(nowMs: number): ReadonlyArray<Space> {
         "The weekly report needs a decision on chart layout. Web tickets are 60% complete. The mobile team still owes us a traffic export.",
       catchup_at: at(40),
       open_cards: 2,
+      role: "lead",
+      goal: "One weekly report the whole team reads",
+      next_step: "Choose the chart layout for the weekly report",
+      due: day(3),
+      due_what: "Taylor presents it",
+      links: [
+        { url: "https://linear.app/example/project/atlas-reports-0a1b2c3d", label: null },
+        { url: "https://www.notion.so/example/Atlas-plan-1234", label: "Atlas plan" },
+        { url: "https://example.slack.com/archives/C0ATLAS01", label: "#atlas" },
+      ],
+      checked_at: at(20),
     }),
     space({
       id: SPACE_FIXTURE_IDS.beacon,
@@ -302,6 +331,10 @@ export function fixtureSpaces(nowMs: number): ReadonlyArray<Space> {
       section: "work",
       catchup: "The analytics export timed out. A retry is queued for this afternoon.",
       catchup_at: at(25),
+      role: "helping",
+      led_by: "Robin",
+      next_step: "Send the export file",
+      next_who: "Robin",
       importance: 0.8,
       group_id: GROUPS.beacon.id,
       lead_thread_id: SPACE_FIXTURE_THREADS.beaconLead,
@@ -323,6 +356,7 @@ export function fixtureSpaces(nowMs: number): ReadonlyArray<Space> {
       name: "Roadmap update",
       emoji: "🗺️",
       section: "work",
+      status: "ongoing",
       importance: 0.5,
       group_id: GROUPS.roadmap!.id,
     }),
@@ -333,6 +367,62 @@ export function fixtureSpaces(nowMs: number): ReadonlyArray<Space> {
       section: "personal",
       importance: 0.3,
     }),
+    space({
+      id: SPACE_FIXTURE_IDS.suggested,
+      name: "Customer survey",
+      emoji: "🧪",
+      status: "suggested",
+      role: "helping",
+      led_by: "Sky",
+      catchup:
+        "Sky's plan asks you to pick the five customers to ask, and you commented on it today.",
+      catchup_at: at(60),
+      importance: 0.5,
+      due: day(6),
+      due_what: "Five customers picked",
+      links: [{ url: "https://www.notion.so/example/Survey-plan-5678", label: "Survey plan" }],
+    }),
+    space({
+      id: SPACE_FIXTURE_IDS.done,
+      name: "Winter launch",
+      emoji: "🌱",
+      status: "done",
+      importance: 0.2,
+    }),
+  ];
+}
+
+/** What changed on a sample project, newest first. */
+export function fixtureProjectLog(spaceId: string, nowMs: number): ReadonlyArray<ProjectLogEntry> {
+  if (spaceId !== SPACE_FIXTURE_IDS.atlas) return [];
+  const entry = (
+    id: number,
+    minutesAgo: number,
+    rest: Pick<ProjectLogEntry, "by" | "what" | "text"> & { readonly url?: string },
+  ): ProjectLogEntry => ({
+    id,
+    at: new Date(nowMs - minutesAgo * MINUTE_MS).toISOString(),
+    url: null,
+    ...rest,
+  });
+  return [
+    entry(4, 20, {
+      by: "agent",
+      what: "note",
+      text: "Created DEMO-12: Choose the chart layout",
+      url: "https://linear.app/example/issue/DEMO-12",
+    }),
+    entry(3, 21, {
+      by: "agent",
+      what: "next",
+      text: "Choose the chart layout for the weekly report",
+    }),
+    entry(2, 22, {
+      by: "agent",
+      what: "date",
+      text: `${addDays(centralDate(nowMs), 3)}: Taylor presents it`,
+    }),
+    entry(1, 90, { by: "user", what: "done", text: "Collect the web tickets" }),
   ];
 }
 
@@ -368,6 +458,7 @@ export function createMemorySpacesTransport(
       onCall({ type: "create", body: draft });
       const at = new Date().toISOString();
       const space: Space = {
+        ...EMPTY_DETAILS,
         id: slug(draft.name),
         name: draft.name,
         emoji: draft.emoji ?? null,
@@ -389,9 +480,15 @@ export function createMemorySpacesTransport(
       onCall({ type: "patch", id, body: patch });
       const existing = current.find((space) => space.id === id);
       if (!existing) return Promise.reject(new Error(`No Space ${id}`));
+      const { add_links = [], remove_links = [], finished, ...fields } = patch;
+      const gone = new Set([...add_links, ...remove_links].map(({ url }) => url));
       const next: Space = {
         ...existing,
-        ...patch,
+        ...(finished === undefined
+          ? {}
+          : { next_step: null, next_who: null, due: null, due_what: null }),
+        ...fields,
+        links: [...existing.links.filter(({ url }) => !gone.has(url)), ...add_links],
         open_cards: null,
         updated_at: new Date().toISOString(),
       };

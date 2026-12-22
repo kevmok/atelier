@@ -16,6 +16,7 @@ import { visibleCards } from "./queue/store";
 import { SIDEBAR_ROW_CLASS } from "./sidebar/SidebarNav";
 import { groupSpacesBySection, spaceInitial } from "./sidebar/sidebar.logic";
 import type { Space } from "./spaces/model";
+import { currentProjects } from "./spaces/projects.logic";
 import { NewSpaceDialog } from "./spaces/SpaceDialogs";
 import {
   openCardCount,
@@ -70,10 +71,10 @@ function SpaceState({
   const needsYou = activity === "attention" || openCards > 0;
   const words = [
     activity === "attention"
-      ? gt({ context: "a Space's state" })`Needs you`
+      ? gt({ context: "a project's state" })`Needs you`
       : activity === "running"
-        ? gt({ context: "a Space's state" })`Running`
-        : gt({ context: "a Space's state" })`Idle`,
+        ? gt({ context: "a project's state" })`Running`
+        : gt({ context: "a project's state" })`Idle`,
     openCards > 0
       ? gt`${plural(
           { count: openCards },
@@ -175,48 +176,49 @@ function SidebarSpacesView({
     Schema.Boolean,
   );
   const [creating, setCreating] = useState(false);
+  const current = currentProjects(world.spaces);
   // Without the queue there's nothing to list or create, so the section stays out of the way.
   if (world.status !== "ready" && world.spaces.length === 0) return null;
   const close = () => {
     if (isMobile) setOpenMobile(false);
   };
   const sectionLabels = {
-    work: gt({ context: "sidebar group of work Spaces" })`Work`,
-    personal: gt({ context: "sidebar group of personal Spaces" })`Personal`,
+    work: gt({ context: "sidebar group of work projects" })`Work`,
+    personal: gt({ context: "sidebar group of personal projects" })`Personal`,
   };
   return (
-    <section aria-label={gt`Spaces`} className="mx-0.5 mb-3 flex flex-col">
+    <section aria-label={gt`Projects`} className="mx-0.5 mb-3 flex flex-col">
       <div className="flex items-center gap-0.5">
         <div className="min-w-0 flex-1">
           <CollapsibleSectionHeader
             expanded={expanded}
             onClick={() => setExpanded((value) => !value)}
             accessory={
-              world.spaces.length > 0 ? (
-                <span className="font-normal tabular-nums">{world.spaces.length}</span>
+              current.length > 0 ? (
+                <span className="font-normal tabular-nums">{current.length}</span>
               ) : undefined
             }
           >
-            <T>Spaces</T>
+            <T>Projects</T>
           </CollapsibleSectionHeader>
         </div>
         <Button
           size="icon-xs"
           variant="ghost-muted"
-          aria-label={gt`New Space`}
+          aria-label={gt`New project`}
           onClick={() => setCreating(true)}
         >
           <PlusIcon />
         </Button>
       </div>
       {expanded ? (
-        world.spaces.length === 0 ? (
+        current.length === 0 ? (
           <p className="px-2 py-1 text-xs text-sidebar-muted-foreground">
-            <T>No Spaces yet.</T>
+            <T>No projects yet.</T>
           </p>
         ) : (
           <div className="flex flex-col gap-1">
-            {groupSpacesBySection(world.spaces).map((group) => (
+            {groupSpacesBySection(current).map((group) => (
               <div key={group.section} role="group" aria-label={sectionLabels[group.section]}>
                 <p aria-hidden className="px-2 pt-1.5 pb-1 text-xs text-sidebar-muted-foreground">
                   {sectionLabels[group.section]}

@@ -32,6 +32,7 @@ import { PageTitle, PillTabs, Section, StatusDot, TagPill } from "../ui";
 import { fixtureSpaceCards } from "./fixtures";
 import { useSpaceMeetingCount } from "./meetings/SpaceMeetings";
 import type { Space } from "./model";
+import { ProjectTags } from "./ProjectParts";
 import { SpaceComposer } from "./SpaceComposer";
 import { AddThreadsDialog, EditSpaceDialog } from "./SpaceDialogs";
 import { SpaceFilesTab } from "./SpaceFilesTab";
@@ -85,7 +86,7 @@ function DecisionsSection({
           <div className="flex flex-col gap-3">{children}</div>
         ) : (
           <p className="py-1 text-body text-muted-foreground">
-            <T>Nothing in this Space needs you right now.</T>
+            <T>Nothing in this project needs you right now.</T>
           </p>
         )}
       </Section>
@@ -220,11 +221,11 @@ function SpaceTabBar({
 }: SpaceTabBarProps & { meetingCount?: number | null }) {
   const gt = useGT();
   const tabs: ReadonlyArray<{ id: SpaceTab; label: string; count?: number | null }> = [
-    { id: "overview", label: gt({ context: "a tab of a Space" })`Overview` },
-    { id: "chats", label: gt({ context: "a tab of a Space" })`Chats`, count: chatCount },
-    { id: "prs", label: gt({ context: "a tab of a Space" })`PRs`, count: pullRequestCount },
-    { id: "files", label: gt({ context: "a tab of a Space" })`Files` },
-    { id: "meetings", label: gt({ context: "a tab of a Space" })`Meetings`, count: meetingCount },
+    { id: "overview", label: gt({ context: "a tab of a project" })`Overview` },
+    { id: "chats", label: gt({ context: "a tab of a project" })`Chats`, count: chatCount },
+    { id: "prs", label: gt({ context: "a tab of a project" })`PRs`, count: pullRequestCount },
+    { id: "files", label: gt({ context: "a tab of a project" })`Files` },
+    { id: "meetings", label: gt({ context: "a tab of a project" })`Meetings`, count: meetingCount },
   ];
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
     const index = SPACE_TABS.indexOf(tab);
@@ -245,7 +246,7 @@ function SpaceTabBar({
   };
   return (
     <div onKeyDown={onKeyDown}>
-      <PillTabs tabs={tabs} value={tab} onChange={onTabChange} label={gt`Space sections`} />
+      <PillTabs tabs={tabs} value={tab} onChange={onTabChange} label={gt`Project sections`} />
     </div>
   );
 }
@@ -267,7 +268,7 @@ function SpaceScreen({
   renderDecisions: (space: Space, members: SpaceMembers) => ReactNode;
 }) {
   const gt = useGT();
-  const [dialog, setDialog] = useState<"add" | "edit" | null>(null);
+  const [dialog, setDialog] = useState<"add" | "edit" | "step" | null>(null);
   const space = world.spaces.find((candidate) => candidate.id === spaceId) ?? null;
   const members = space === null ? null : spaceMembers(space, world.threads);
   return (
@@ -277,7 +278,7 @@ function SpaceScreen({
     >
       <div className="flex min-h-0 min-w-0 flex-1 flex-col bg-background">
         <WorkspacePageHeader electron={isElectron}>
-          <WorkspaceBreadcrumb ariaLabel={gt`Space breadcrumb`} className="flex-1">
+          <WorkspaceBreadcrumb ariaLabel={gt`Project breadcrumb`} className="flex-1">
             <WorkspaceBreadcrumbItem>
               <button
                 type="button"
@@ -285,7 +286,7 @@ function SpaceScreen({
                 className="cursor-pointer rounded-sm outline-none transition-colors duration-150 ease-out hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
               >
                 <WorkspaceBreadcrumbText>
-                  <T>Spaces</T>
+                  <T>Projects</T>
                 </WorkspaceBreadcrumbText>
               </button>
             </WorkspaceBreadcrumbItem>
@@ -318,12 +319,12 @@ function SpaceScreen({
               <Button
                 size="sm"
                 variant="ghost"
-                aria-label={gt`Edit Space`}
+                aria-label={gt`Edit project`}
                 onClick={() => setDialog("edit")}
               >
                 <PencilIcon aria-hidden />
                 <span className="hidden sm:inline">
-                  <T>Edit Space</T>
+                  <T>Edit project</T>
                 </span>
               </Button>
             </>
@@ -335,11 +336,11 @@ function SpaceScreen({
             role="status"
           >
             {world.status === "loading" ? (
-              <T>Loading the Space…</T>
+              <T>Loading the project…</T>
             ) : world.status === "offline" ? (
-              <T>The queue server isn't reachable, so this Space can't load.</T>
+              <T>The queue server isn't reachable, so this project can't load.</T>
             ) : (
-              <T>There's no Space with this id. It may have been deleted.</T>
+              <T>There's no project with this id. It may have been deleted.</T>
             )}
           </div>
         ) : (
@@ -359,6 +360,7 @@ function SpaceScreen({
               ) : null
             }
             onAddThreads={() => setDialog("add")}
+            onEditStep={() => setDialog("step")}
           />
         )}
       </div>
@@ -373,13 +375,14 @@ function SpaceScreen({
           onOpenChange={(open) => setDialog(open ? "add" : null)}
         />
       ) : null}
-      {space !== null && dialog === "edit" ? (
+      {space !== null && (dialog === "edit" || dialog === "step") ? (
         <EditSpaceDialog
           key={space.id}
+          atStep={dialog === "step"}
           world={world}
           space={space}
           open
-          onOpenChange={(open) => setDialog(open ? "edit" : null)}
+          onOpenChange={(open) => (open ? undefined : setDialog(null))}
         />
       ) : null}
     </SidebarInset>
@@ -396,6 +399,7 @@ function SpaceBody({
   openCards,
   decisions,
   onAddThreads,
+  onEditStep,
 }: {
   world: SpacesWorld;
   space: Space;
@@ -405,6 +409,7 @@ function SpaceBody({
   openCards: number;
   decisions: ReactNode;
   onAddThreads: () => void;
+  onEditStep: () => void;
 }) {
   const gt = useGT();
   const { lead } = members;
@@ -421,24 +426,25 @@ function SpaceBody({
   const tabProps = { tab, onTabChange, chatCount: chats.length, pullRequestCount };
   const sectionLabel =
     space.section === "personal"
-      ? gt({ context: "a Space's section" })`Personal`
-      : gt({ context: "a Space's section" })`Work`;
+      ? gt({ context: "a project's section" })`Personal`
+      : gt({ context: "a project's section" })`Work`;
   const tabLabel =
     tab === "overview"
-      ? gt({ context: "a tab of a Space" })`Overview`
+      ? gt({ context: "a tab of a project" })`Overview`
       : tab === "chats"
-        ? gt({ context: "a tab of a Space" })`Chats`
+        ? gt({ context: "a tab of a project" })`Chats`
         : tab === "prs"
-          ? gt({ context: "a tab of a Space" })`PRs`
+          ? gt({ context: "a tab of a project" })`PRs`
           : tab === "files"
-            ? gt({ context: "a tab of a Space" })`Files`
-            : gt({ context: "a tab of a Space" })`Meetings`;
+            ? gt({ context: "a tab of a project" })`Files`
+            : gt({ context: "a tab of a project" })`Meetings`;
   return (
     <div className="flex min-h-0 flex-1 flex-col overflow-y-auto scrollbar-gutter-both">
       <div className="mx-auto flex w-full max-w-3xl flex-1 flex-col px-6 pt-8 pb-10">
         <PageTitle emoji={space.emoji} title={space.name} />
         <div className="mt-4 flex flex-wrap items-center gap-2">
           <TagPill>{sectionLabel}</TagPill>
+          <ProjectTags space={space} />
           {pullRequestCount > 0 ? (
             <TagPill icon={<PullRequestGlyph.pullRequest aria-hidden className="size-3.5" />}>
               {gt`${plural(
@@ -456,6 +462,11 @@ function SpaceBody({
             </TagPill>
           ) : null}
         </div>
+        {space.goal === null ? null : (
+          <p className="mt-3 max-w-prose text-body text-pretty text-muted-foreground">
+            {space.goal}
+          </p>
+        )}
         <div className="mt-7">
           {world.fixtures ? (
             <SpaceTabBar {...tabProps} />
@@ -475,6 +486,7 @@ function SpaceBody({
               needsYou={counts.needYou > 0}
               decisions={decisions}
               onAddThreads={onAddThreads}
+              onEditStep={onEditStep}
               onViewChats={() => onTabChange("chats")}
               onViewPullRequests={() => onTabChange("prs")}
             />

@@ -1,6 +1,6 @@
 # Atelier services
 
-The queue stores cards, Spaces, the Home briefing, Space meeting recaps, dismissals and sweep history in SQLite. Agents use the MCP server to read and update the queue. Neither service needs access to your calendar, mail or chat accounts.
+The queue stores cards, projects, the Home briefing, project meeting recaps, dismissals and sweep history in SQLite. Agents use the MCP server to read and update the queue. Neither service needs access to your calendar, mail or chat accounts.
 
 Use `npm run start` from the repository root to load your profile. The CLI and Compose both publish ports 4510 and 4511 by default.
 
@@ -51,15 +51,24 @@ The queue accepts browser requests from `t3code://app` and `t3code-dev://app`. C
 | `GET /sweep-runs` | `limit` defaults to 20 and caps at 200 | `{runs}` sorted by most recent start time |
 | `POST /usage`, `GET /usage` | `{events: [{name, at?, card_id?, detail?, ms?}]}`; `?since=&limit=` (default 14 days) | what the user opens and clicks: names and ids only, text is refused. `GET` returns `counts` and the newest `events` |
 | `GET /pulse` | | `{generated_at, services, sweep, queue}` |
-| `GET /spaces`, `POST /spaces` | POST accepts `{id?, name, emoji?, section?, group_id?, lead_thread_id?, folders?, importance?}`. Importance ranges from 0 to 1. | `{spaces}` or `{space}`. The list includes `open_cards`. |
-| `GET /spaces/:id`, `PATCH /spaces/:id`, `DELETE /spaces/:id` | PATCH accepts the POST fields except `id`. Omit fields to keep them or use `null` to clear optional values. | GET includes `open_cards` and recent meetings. |
+| `GET /spaces`, `POST /spaces` | POST accepts `{id?, name, emoji?, section?, group_id?, lead_thread_id?, folders?, importance?}` and the project fields below. Importance ranges from 0 to 1. | `{spaces}` or `{space}`. The list includes `open_cards`. |
+| `GET /spaces/:id`, `PATCH /spaces/:id`, `DELETE /spaces/:id` | PATCH accepts the POST fields except `id`. Omit fields to keep them or use `null` to clear optional values. | GET includes `open_cards`, recent meetings and `log`. PATCH returns `{space, changed, kept}`. |
 | `PUT /spaces/:id/catchup` | `{catchup, at?}` | `{space}` |
 | `GET /spaces/:id/meetings`, `POST /spaces/:id/meetings` | `{title, date, recap?, decisions?, link?}` | Updates by link, or by date and title when no link exists |
 | `GET /briefing`, `PATCH /briefing` | PATCH accepts one or more Home sections | Full local briefing |
 | `GET /settings`, `PATCH /settings` | PATCH accepts `{desk_thread_id}` up to 300 characters, or `null` to clear | `{settings: {desk_thread_id}}`. Unknown keys and wrong types return HTTP 400. |
 | `GET /events` | | SSE stream with a `ready` message and `heartbeat` every 15 seconds. Events include `card.upserted`, `card.updated`, `changes.updated`, `space.updated`, `sweep.logged`, `settings.updated` and `briefing.updated`. |
 
-### Card and Space fields
+### Project fields
+
+A row of `spaces` is one of the user's projects, and code and routes keep the old name. `status` is `active`, `ongoing` (keeps coming), `paused`, `done`, `suggested` (an agent found it) or `dropped` (the user said no). `role` is `lead` or `helping`, with `led_by`, `goal`, `next_step`, `next_who` (`null` = the user), `due` (`YYYY-MM-DD`), `due_what` and `words`. `add_links` and `remove_links` change `links`; `notes` (`[{text, url?}]`) add lines to `log`.
+
+- A write counts as the user's unless it sends `by: "agent"`. What the user set is listed in `user_set`: an agent's write skips those fields and returns them in `kept`. The user hands a field back by clearing it.
+- `finished: "<proof>"` closes the current next step: it clears the step, who has it and the date, whoever wrote them.
+- An agent cannot change `status`. A project it creates is always `suggested`, and gets 409 when one with that name or one of its links exists, dropped ones included. A link the user removed stays off.
+- An agent write that changes nothing only moves `checked_at`.
+
+### Card fields
 
 A card needs `kind`, `title`, `source_links` and `confidence` between 0 and 1. Choose an `action_kind` for every card except an `unsent_draft`.
 
@@ -243,7 +252,7 @@ An `unsent_draft` needs confidence of 0.65, or 0.45 with draft text. Other kinds
 
 ## Agent tools
 
-The MCP server exposes `post_decision`, `update_decision`, `resolve_decision`, `list_decisions`, `list_recent_dismissals`, `change_cards`, `list_card_changes`, `log_sweep_run`, `get_home_brief`, `update_home_brief`, `set_space_catchup` and `add_space_meeting`. It calls the queue over HTTP. Its health response includes the tool count and queue connectivity.
+The MCP server exposes `post_decision`, `update_decision`, `resolve_decision`, `list_decisions`, `list_recent_dismissals`, `change_cards`, `list_card_changes`, `log_sweep_run`, `get_home_brief`, `update_home_brief`, `list_projects`, `update_project`, `suggest_project`, `set_space_catchup` and `add_space_meeting`. `update_project` writes as an agent; with `user_said`, the user's own words, it writes as the user and can change `status`. It calls the queue over HTTP. Its health response includes the tool count and queue connectivity.
 
 ## Tests
 
@@ -253,7 +262,7 @@ Use Node 24.15 or later. The queue tests use synthetic data and temporary databa
 npm --prefix services/queue test
 ```
 
-The integration tests check that all twelve MCP tools are available, follow a decision through resolution and confirm the MCP update tool cannot overwrite Home’s waiting list. They use a private queue and open no ports.
+The integration tests check that all fifteen MCP tools are available, follow a decision through resolution and confirm the MCP update tool cannot overwrite Home’s waiting list. They use a private queue and open no ports.
 
 ```sh
 npm --prefix services/mcp ci

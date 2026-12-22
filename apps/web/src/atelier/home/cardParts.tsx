@@ -43,7 +43,7 @@ export function cardCommand(command: CardCommand) {
 const CardSpacesContext = createContext<ReadonlyArray<Space> | null>(null);
 
 /**
- * The Spaces cards look themselves up in, for their emoji and the crumb's Space name. A page
+ * The Spaces cards look themselves up in, for their emoji and the crumb's Project name. A page
  * that has its Spaces wraps its cards in this; without it a card shows its kind icon instead.
  */
 export function CardSpacesProvider({

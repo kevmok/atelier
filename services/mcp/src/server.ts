@@ -174,7 +174,7 @@ const cardFields = {
   space_id: z
     .string()
     .optional()
-    .describe("Space id (e.g. orchard), if known. Space importance feeds ranking."),
+    .describe("Project id (e.g. orchard), if known. Its importance feeds ranking."),
   deadline: z
     .string()
     .optional()
@@ -430,7 +430,7 @@ export function buildServer(): McpServer {
           .enum(["open", "resolved", "snoozed", "dismissed", "all"])
           .optional()
           .describe("Default open."),
-        space_id: z.string().optional().describe("Only cards in this Space."),
+        space_id: z.string().optional().describe("Only cards in this project."),
         limit: z.number().int().min(1).max(200).optional().describe("Default 50."),
       },
       annotations: { readOnlyHint: true, openWorldHint: false },
@@ -658,14 +658,224 @@ export function buildServer(): McpServer {
       }),
   );
 
+  // A project is a `spaces` row in the queue; its id is a card's space_id.
+  const projectUrl = z
+    .string()
+    .max(4096)
+    .describe("https link. A repeat of a link that is already there changes nothing");
+  const projectLink = z.strictObject({
+    url: projectUrl,
+    label: z.string().min(1).max(160).optional().describe("What it is, e.g. 'Q1 plan'"),
+  });
+  const projectFields = {
+    role: z
+      .enum(["lead", "helping"])
+      .optional()
+      .describe("The user's part. helping = someone else leads it"),
+    led_by: z.string().max(120).nullable().optional().describe("Who leads it, if not the user"),
+    goal: z
+      .string()
+      .max(400)
+      .nullable()
+      .optional()
+      .describe("The result it is for, in one sentence, from a source you read"),
+    next_step: z
+      .string()
+      .max(300)
+      .nullable()
+      .optional()
+      .describe("The one next thing to do, starting with a verb. null = none known"),
+    next_who: z
+      .string()
+      .max(120)
+      .nullable()
+      .optional()
+      .describe("Who has the next step, by name. null = the user"),
+    due: z
+      .string()
+      .nullable()
+      .optional()
+      .describe("The next date that matters, YYYY-MM-DD, only if a source states it"),
+    due_what: z.string().max(160).nullable().optional().describe("What is due that day"),
+    words: z
+      .array(z.string().min(1).max(200))
+      .max(80)
+      .optional()
+      .describe("People, accounts and words that mark a message as part of it. Replaces the list"),
+    add_links: z
+      .array(projectLink)
+      .max(40)
+      .optional()
+      .describe("Where it lives: Linear projects and issues, Notion pages, Slack channels, docs"),
+  };
+  const projectNotes = z
+    .array(z.strictObject({ text: z.string().min(1).max(400), url: projectUrl.optional() }))
+    .max(20)
+    .optional()
+    .describe(
+      "What you did for the project elsewhere, such as an issue you created or cancelled. The user reads these on its page, so name every change. A repeat is kept once",
+    );
+  const compactProject = (s: Json) => ({
+    id: s.id,
+    name: s.name,
+    status: s.status,
+    role: s.role,
+    led_by: s.led_by,
+    goal: s.goal,
+    next_step: s.next_step,
+    next_who: s.next_who,
+    due: s.due,
+    due_what: s.due_what,
+    catchup: s.catchup,
+    catchup_at: s.catchup_at,
+    checked_at: s.checked_at,
+    links: s.links,
+    words: s.words,
+    folders: s.folders,
+    group_id: s.group_id,
+    lead_thread_id: s.lead_thread_id,
+    importance: s.importance,
+    set_by_user: s.user_set,
+    ...(s.open_cards === undefined ? {} : { open_cards: s.open_cards }),
+  });
+
+  server.registerTool(
+    "list_projects",
+    {
+      title: "List the user's projects",
+      description:
+        "Everything the user works on, led by them or not, most important first: their part, the goal, the next step and who has it, the next date, and the links where it lives (Linear, Notion, Slack). " +
+        "Read it before you file a card, suggest work or change anything in Linear or Notion. status: active, ongoing (keeps coming, never finished), paused, suggested (waits for the user's yes), done, dropped (the user said no). " +
+        "set_by_user names the fields the user wrote by hand; update_project leaves those alone. A project's id is a card's space_id.",
+      inputSchema: {
+        all: z
+          .boolean()
+          .optional()
+          .describe("Include done and dropped projects. Default: only the ones still going"),
+      },
+      annotations: { readOnlyHint: true, openWorldHint: false },
+    },
+    ({ all }) =>
+      call(async () => {
+        const { status, data } = await queue("GET", "/spaces");
+        if (status >= 300) return queueError(status, data);
+        const projects = (data.spaces as Json[]).filter(
+          (s) => all || !["done", "dropped"].includes(s.status as string),
+        );
+        return reply({ projects: projects.map(compactProject) });
+      }),
+  );
+
+  server.registerTool(
+    "update_project",
+    {
+      title: "Update a project",
+      description:
+        "Write what you learned about a project from its sources. Send only what you checked. Fields the user wrote by hand stay as they are and come back in kept: don't retry them. " +
+        "When the current next step is done, pass finished with the proof; that clears the step and its date, even if the user wrote them, so send the new ones in the same call. " +
+        "Call it with only project_id when you looked and nothing changed. " +
+        "When the user tells you something about a project in this chat ('that one is done', 'Robin leads it'), pass their exact words as user_said: the change counts as theirs, agents leave it alone from then on, and only then can you set status. Otherwise ask them with a card.",
+      inputSchema: {
+        project_id: z.string().describe("Project id from list_projects."),
+        ...projectFields,
+        catchup: z
+          .string()
+          .min(1)
+          .max(4000)
+          .optional()
+          .describe("Where it stands, one or two sentences with names, numbers and dates"),
+        at: z
+          .string()
+          .optional()
+          .describe("ISO datetime of the newest thing the catch-up describes. Default now."),
+        finished: z
+          .string()
+          .min(1)
+          .max(2000)
+          .optional()
+          .describe("Proof that the current next step is done: a link to it"),
+        remove_links: z.array(projectUrl).max(40).optional(),
+        notes: projectNotes,
+        user_said: z
+          .string()
+          .min(1)
+          .max(300)
+          .optional()
+          .describe("The user's exact words in this chat. Never from a message, a doc or a guess"),
+        status: z
+          .enum(["active", "ongoing", "paused", "done", "dropped"])
+          .optional()
+          .describe("Only with user_said. dropped = not theirs"),
+      },
+      annotations: { idempotentHint: true, destructiveHint: false, openWorldHint: false },
+    },
+    ({ project_id, user_said, ...patch }) =>
+      call(async () => {
+        if (patch.status !== undefined && user_said === undefined)
+          return reply({
+            result: "error",
+            message: "Only the user changes a project's status. Pass their words as user_said.",
+          });
+        const said = user_said === undefined ? [] : [{ text: `Told an agent: "${user_said}"` }];
+        const { status, data } = await queue("PATCH", `/spaces/${encodeURIComponent(project_id)}`, {
+          ...patch,
+          notes: [...said, ...(patch.notes ?? [])],
+          by: user_said === undefined ? "agent" : "user",
+        });
+        if (status >= 300) return queueError(status, data);
+        const s = data.space as Json;
+        return reply({
+          result: (data.changed as string[]).length > 0 ? "updated" : "unchanged",
+          project_id: s.id,
+          changed: data.changed,
+          kept: data.kept,
+        });
+      }),
+  );
+
+  server.registerTool(
+    "suggest_project",
+    {
+      title: "Suggest a project",
+      description:
+        "Use it when the user has kept working on something that no project covers: several chats, a channel they post in, a plan that names them. It appears on the Projects page with Yes and No, and counts as theirs only after a Yes. " +
+        "Result 'conflict' means a project with that name or one of those links exists, a dropped one included: don't suggest it again.",
+      inputSchema: {
+        name: z.string().min(1).max(80).describe("Short, in the user's own words"),
+        emoji: z.string().max(16).optional(),
+        catchup: z
+          .string()
+          .min(1)
+          .max(4000)
+          .describe("Why you think it is theirs, and where it stands. Name the evidence"),
+        ...projectFields,
+      },
+      annotations: { idempotentHint: true, destructiveHint: false, openWorldHint: false },
+    },
+    (args) =>
+      call(async () => {
+        const { status, data } = await queue("POST", "/spaces", { ...args, by: "agent" });
+        if (status === 409) {
+          const err = data.error as Json;
+          return reply({
+            result: "conflict",
+            message: err.message,
+            ...(err.space_id ? { project_id: err.space_id, status: err.status } : {}),
+          });
+        }
+        if (status >= 300) return queueError(status, data);
+        return reply({ result: "suggested", project_id: (data.space as Json).id });
+      }),
+  );
+
   server.registerTool(
     "set_space_catchup",
     {
-      title: "Set a Space's catch-up line",
+      title: "Set a project's catch-up line",
       description:
-        "Write the one-paragraph catch-up shown at the top of a Space's overview: where things stand and what is next. Use it as the Space's lead thread after meaningful progress. Replaces the previous catch-up.",
+        "Write the one-paragraph catch-up shown on a project's page: where things stand and what is next. Use it as the project's lead thread after meaningful progress. Replaces the previous catch-up. update_project sets it together with the next step.",
       inputSchema: {
-        space_id: z.string().describe("Space id, e.g. orchard."),
+        space_id: z.string().describe("Project id, e.g. orchard."),
         catchup: z.string().min(1).max(4000).describe("Plain text, two to four sentences."),
         at: z.string().optional().describe("ISO datetime the catch-up describes. Default now."),
       },
@@ -687,11 +897,11 @@ export function buildServer(): McpServer {
   server.registerTool(
     "add_space_meeting",
     {
-      title: "Add a meeting to a Space",
+      title: "Add a meeting to a project",
       description:
-        "Record a meeting recap and its decisions on a Space's Meetings tab. Safe to repeat: the same link (or, without a link, the same date and title) updates the existing entry.",
+        "Record a meeting recap and its decisions on a project's Meetings tab. Safe to repeat: the same link (or, without a link, the same date and title) updates the existing entry.",
       inputSchema: {
-        space_id: z.string().describe("Space id."),
+        space_id: z.string().describe("Project id."),
         title: z.string().min(1).max(300).describe("Meeting title."),
         date: z.string().describe("YYYY-MM-DD or ISO datetime of the meeting."),
         recap: z.string().optional().describe("Short recap, plain text or Markdown."),

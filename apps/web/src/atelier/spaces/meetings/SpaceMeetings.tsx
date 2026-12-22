@@ -23,7 +23,7 @@ import { useNowMinute } from "~/hooks/useNowMinute";
 import { useFormattingLocale } from "~/i18n/I18nProvider";
 import { ATELIER_API } from "../../config";
 import { QueueRequestError } from "../../queue/api";
-import { onLiveSpaceUpdated } from "../../queue/liveQueue";
+import { spaceUpdatesAtom } from "../updates";
 import { fetchSpaceMeetings } from "./api";
 import { InsetPanel, Section } from "../../ui";
 import {
@@ -34,15 +34,6 @@ import {
 } from "./meetings.logic";
 
 const isQueueRequestError = Schema.is(QueueRequestError);
-
-// Counts the `space.updated` events the queue's shared connection reports while a Meetings tab
-// is open. It subscribes once: a reader that re-subscribed on every event would add itself to
-// the listener set the event is still walking, and run forever.
-const spaceUpdatesAtom = Atom.make((get) => {
-  let count = 0;
-  get.addFinalizer(onLiveSpaceUpdated(() => get.setSelf(++count)));
-  return count;
-}).pipe(Atom.withLabel("atelier-space-updates"));
 
 // Read on mount, on Refresh, and on each `space.updated` (the sweep's `add_space_meeting` sends
 // one). The event does not say which Space changed, so every open Meetings tab reads again; it

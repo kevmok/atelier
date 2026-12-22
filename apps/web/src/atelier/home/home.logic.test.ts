@@ -1,14 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { fixtureSpaces, fixtureSpaceThreads } from "../spaces/fixtures";
-import {
-  activeSpaceRows,
-  cardAnchorId,
-  countWord,
-  dayPart,
-  lastSweepCheck,
-  readySummaryText,
-} from "./home.logic";
+import { cardAnchorId, countWord, dayPart, lastSweepCheck, readySummaryText } from "./home.logic";
 
 describe("dayPart", () => {
   it("greets by the local hour", () => {
@@ -69,25 +61,6 @@ describe("lastSweepCheck", () => {
     expect(lastSweepCheck({ runs: [] })).toBe(null);
     expect(lastSweepCheck(null)).toBe(null);
     expect(lastSweepCheck({ runs: [{ status: "ok", finished_at: "not a time" }] })).toBe(null);
-  });
-});
-
-describe("activeSpaceRows", () => {
-  const nowMs = Date.parse("2026-12-10T18:00:00.000Z");
-  const now = new Date(nowMs).toISOString();
-
-  it("lists Spaces with a running or waiting thread, waiting first", () => {
-    const rows = activeSpaceRows(fixtureSpaces(nowMs), fixtureSpaceThreads(nowMs), now);
-    expect(rows.length).toBeGreaterThan(0);
-    for (const row of rows) expect(row.running + row.waiting).toBeGreaterThan(0);
-    const firstIdle = rows.findIndex((row) => row.waiting === 0);
-    if (firstIdle >= 0) {
-      expect(rows.slice(firstIdle).every((row) => row.waiting === 0)).toBe(true);
-    }
-  });
-
-  it("leaves out Spaces where nothing runs or waits", () => {
-    expect(activeSpaceRows(fixtureSpaces(nowMs), [], now)).toEqual([]);
   });
 });
 

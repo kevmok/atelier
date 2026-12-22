@@ -29,7 +29,7 @@ export function SidebarNav({ needsCount = 0 }: { needsCount?: number }) {
   const pathname = useRouterState({ select: (state) => state.location.pathname });
   const labels: Record<SidebarNavItem, string> = {
     home: gt({ context: "sidebar link to the Atelier Home page" })`Home`,
-    spaces: gt({ context: "sidebar link to the list of Spaces" })`Spaces`,
+    spaces: gt({ context: "sidebar link to the list of projects" })`Projects`,
     pulse: gt({ context: "sidebar link to the Pulse status page" })`Pulse`,
   };
   return (

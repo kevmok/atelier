@@ -147,6 +147,18 @@ CREATE TABLE IF NOT EXISTS card_changes (
 );
 CREATE INDEX IF NOT EXISTS card_changes_created ON card_changes(created_at);
 
+-- What changed on a project, by the user or an agent (see projects.ts).
+CREATE TABLE IF NOT EXISTS space_log (
+  id       INTEGER PRIMARY KEY AUTOINCREMENT,
+  space_id TEXT NOT NULL REFERENCES spaces(id) ON DELETE CASCADE,
+  at       TEXT NOT NULL,
+  by       TEXT NOT NULL CHECK (by IN ('user','agent')),
+  what     TEXT NOT NULL,
+  text     TEXT NOT NULL,
+  url      TEXT
+);
+CREATE INDEX IF NOT EXISTS space_log_space ON space_log(space_id, id);
+
 -- One Home snapshot per local queue. Desk settings remain independent.
 CREATE TABLE IF NOT EXISTS home_briefing (
   id   INTEGER PRIMARY KEY CHECK (id = 1),
@@ -186,6 +198,22 @@ const ADDITIVE_COLUMNS: [table: string, column: string, decl: string][] = [
   ["spaces", "emoji", "TEXT"],
   // Sidebar group: 'work', 'personal' or null (checked in store.ts, not by SQLite).
   ["spaces", "section", "TEXT"],
+  // The project behind the Space (projects.ts). A Space from before these is an active project.
+  ["spaces", "status", "TEXT NOT NULL DEFAULT 'active'"],
+  ["spaces", "role", "TEXT"],
+  ["spaces", "led_by", "TEXT"],
+  ["spaces", "goal", "TEXT"],
+  ["spaces", "next_step", "TEXT"],
+  ["spaces", "next_who", "TEXT"],
+  ["spaces", "due", "TEXT"],
+  ["spaces", "due_what", "TEXT"],
+  // JSON arrays: strings, and { url, label, by, removed? }.
+  ["spaces", "words", "TEXT NOT NULL DEFAULT '[]'"],
+  ["spaces", "links", "TEXT NOT NULL DEFAULT '[]'"],
+  // JSON array: the fields the user set by hand. Agents leave these alone.
+  ["spaces", "user_set", "TEXT NOT NULL DEFAULT '[]'"],
+  // When an agent last looked at the project's sources, whether or not anything changed.
+  ["spaces", "checked_at", "TEXT"],
 ];
 
 function applyAdditive(db: DatabaseSync) {

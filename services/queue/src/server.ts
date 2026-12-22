@@ -173,11 +173,7 @@ function buildRoutes(
     ["GET", r("/spaces"), () => [200, { spaces: store.listSpaces() }]],
     ["POST", r("/spaces"), ({ body }) => [201, { space: store.createSpace(body) }]],
     ["GET", r(`/spaces/${ID}`), ({ params }) => [200, { space: store.getSpace(params[0]) }]],
-    [
-      "PATCH",
-      r(`/spaces/${ID}`),
-      ({ params, body }) => [200, { space: store.patchSpace(params[0], body) }],
-    ],
+    ["PATCH", r(`/spaces/${ID}`), ({ params, body }) => [200, store.patchSpace(params[0], body)]],
     ["DELETE", r(`/spaces/${ID}`), ({ params }) => [200, store.deleteSpace(params[0])]],
     [
       "PUT",

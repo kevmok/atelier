@@ -18,6 +18,7 @@ import { Textarea } from "../../components/ui/textarea";
 import { CardError } from "../NeedsYouCard";
 import { QueueRequestError } from "../queue/api";
 import type { Space } from "../spaces/model";
+import { isCurrent } from "../spaces/projects.logic";
 import type { LaunchResult } from "./launcher";
 import { defaultProjectKey, type WorkProject } from "./work.logic";
 import type { WorkWorld } from "./world";
@@ -84,8 +85,8 @@ function ProjectSelect({
         if (typeof next === "string") onChange(next);
       }}
     >
-      <SelectTrigger id={id} aria-label={gt`Project`} className="w-full">
-        <SelectValue placeholder={projects.length ? gt`Choose a project` : gt`No projects`}>
+      <SelectTrigger id={id} aria-label={gt`Folder`} className="w-full">
+        <SelectValue placeholder={projects.length ? gt`Choose a folder` : gt`No folders`}>
           {value?.title}
         </SelectValue>
       </SelectTrigger>
@@ -116,7 +117,7 @@ export function SpaceSelect({
   disabled: boolean;
 }) {
   const gt = useGT();
-  const none = gt({ context: "a task filed under no Space" })`No Space`;
+  const none = gt({ context: "a task filed under no project" })`No project`;
   return (
     <Select
       value={value?.id ?? NO_SPACE}
@@ -125,16 +126,18 @@ export function SpaceSelect({
         onChange(typeof next === "string" && next !== NO_SPACE ? next : null)
       }
     >
-      <SelectTrigger id={id} aria-label={gt`Space`} className="w-full">
+      <SelectTrigger id={id} aria-label={gt`Project`} className="w-full">
         <SelectValue>{value?.name ?? none}</SelectValue>
       </SelectTrigger>
       <SelectPopup>
         <SelectItem value={NO_SPACE}>{none}</SelectItem>
-        {spaces.map((space) => (
-          <SelectItem key={space.id} value={space.id}>
-            {space.name}
-          </SelectItem>
-        ))}
+        {spaces
+          .filter((space) => isCurrent(space) || space.id === value?.id)
+          .map((space) => (
+            <SelectItem key={space.id} value={space.id}>
+              {space.name}
+            </SelectItem>
+          ))}
       </SelectPopup>
     </Select>
   );
@@ -251,7 +254,7 @@ export function LaunchFields({
         />
       </Field>
       <div className="grid gap-4 sm:grid-cols-2">
-        <Field label={gt`Project`} htmlFor={`${id}-project`}>
+        <Field label={gt`Folder`} htmlFor={`${id}-project`}>
           <ProjectSelect
             id={`${id}-project`}
             projects={world.projects}
@@ -270,14 +273,14 @@ export function LaunchFields({
             />
           ) : (
             <p className="flex h-8 items-center text-xs text-muted-foreground">
-              <T>Pick a project first.</T>
+              <T>Pick a folder first.</T>
             </p>
           )}
         </Field>
       </div>
       {showSpace && world.spaces.length > 0 ? (
         <Field
-          label={gt`Space`}
+          label={gt`Project`}
           htmlFor={`${id}-space`}
           hint={
             draft.space !== null ? (

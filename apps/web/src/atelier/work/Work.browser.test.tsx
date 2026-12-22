@@ -140,10 +140,10 @@ it("starts a new thread from a card in its Space's lead's project, then links th
       ].join("\n\n"),
     );
   await expect
-    .element(dialog().getByRole("combobox", { name: "Project" }))
+    .element(dialog().getByRole("combobox", { name: "Folder" }))
     .toHaveTextContent("atlas-reports");
   await expect
-    .element(dialog().getByRole("combobox", { name: "Space" }))
+    .element(dialog().getByRole("combobox", { name: "Project" }))
     .toHaveTextContent("Atlas");
 
   const prefill = (await message.element()) as HTMLTextAreaElement;
@@ -205,7 +205,7 @@ it("picks another project and model, and Cancel sends nothing", async () => {
   await userEvent.click(screen.getByRole("button", { name: "Work on this" }));
   await userEvent.click(page.getByRole("menuitem", { name: "Start a new thread…" }));
   // No Space on this card, so workspace.
-  const project = dialog().getByRole("combobox", { name: "Project" });
+  const project = dialog().getByRole("combobox", { name: "Folder" });
   await expect.element(project).toHaveTextContent("workspace");
   await userEvent.click(project);
   await userEvent.click(page.getByRole("option", { name: "atelier" }));
@@ -219,7 +219,7 @@ it("picks another project and model, and Cancel sends nothing", async () => {
 
   await userEvent.click(screen.getByRole("button", { name: "Work on this" }));
   await userEvent.click(page.getByRole("menuitem", { name: "Start a new thread…" }));
-  await userEvent.click(dialog().getByRole("combobox", { name: "Project" }));
+  await userEvent.click(dialog().getByRole("combobox", { name: "Folder" }));
   await userEvent.click(page.getByRole("option", { name: "atelier" }));
   await userEvent.click(dialog().getByRole("combobox", { name: "Model" }));
   await userEvent.click(page.getByRole("option", { name: "GPT-5.5 Codex" }));
@@ -308,7 +308,7 @@ it("captures a task into the queue from Home's box, with a capture link and a Sp
 
   const task = dialog().getByRole("textbox", { name: "Task" });
   await expect.element(task).toHaveValue("Send Maya the design workshop outline");
-  await userEvent.click(dialog().getByRole("combobox", { name: "Space" }));
+  await userEvent.click(dialog().getByRole("combobox", { name: "Project" }));
   await userEvent.click(page.getByRole("option", { name: "Atlas" }));
   await userEvent.click(dialog().getByRole("button", { name: "Add to my queue" }));
 
@@ -349,7 +349,7 @@ it("starts a thread on a captured task after Alex confirms the message", async (
   await expect.element(first).toHaveValue(`Draft the Q1 roadmap blurb\n\n${APPROVAL_INSTRUCTION}`);
   await expect.element(first).toHaveFocus();
   await expect
-    .element(dialog().getByRole("combobox", { name: "Project" }))
+    .element(dialog().getByRole("combobox", { name: "Folder" }))
     .toHaveTextContent("workspace");
   expect(calls).toEqual([]);
 

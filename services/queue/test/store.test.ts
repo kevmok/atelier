@@ -314,7 +314,7 @@ describe("patch, reply log, spaces", () => {
     });
     assert.equal(s.id, "orchard-pilot");
     assert.throws(() => store.createSpace({ name: "Orchard Pilot" }), /already exists/);
-    assert.equal(store.patchSpace(s.id, { lead_thread_id: "t-1" }).lead_thread_id, "t-1");
+    assert.equal(store.patchSpace(s.id, { lead_thread_id: "t-1" }).space.lead_thread_id, "t-1");
     const c = store.setCatchup(s.id, { catchup: "Report sent; waiting on Heidi." });
     assert.equal(c.catchup_at, new Date(clock).toISOString());
     const m1 = store.addMeeting(s.id, {
@@ -349,20 +349,20 @@ describe("space emoji and section", () => {
     assert.equal(store.getSpace(s.id).emoji, "⚔️");
     assert.equal(store.listSpaces()[0].section, "work");
 
-    const kept = store.patchSpace(s.id, { importance: 0.9 });
+    const kept = store.patchSpace(s.id, { importance: 0.9 }).space;
     assert.equal(kept.emoji, "⚔️");
     assert.equal(kept.section, "work");
 
-    const moved = store.patchSpace(s.id, { emoji: "🛠️", section: "personal" });
+    const moved = store.patchSpace(s.id, { emoji: "🛠️", section: "personal" }).space;
     assert.equal(moved.emoji, "🛠️");
     assert.equal(moved.section, "personal");
     assert.equal(store.setCatchup(s.id, { catchup: "Quiet." }).emoji, "🛠️");
 
-    const cleared = store.patchSpace(s.id, { emoji: null, section: null });
+    const cleared = store.patchSpace(s.id, { emoji: null, section: null }).space;
     assert.equal(cleared.emoji, null);
     assert.equal(cleared.section, null);
-    assert.equal(store.patchSpace(s.id, { emoji: "🎨" }).emoji, "🎨");
-    assert.equal(store.patchSpace(s.id, { emoji: "   " }).emoji, null);
+    assert.equal(store.patchSpace(s.id, { emoji: "🎨" }).space.emoji, "🎨");
+    assert.equal(store.patchSpace(s.id, { emoji: "   " }).space.emoji, null);
 
     const last = events.at(-1)!;
     assert.equal(last.event, "space.updated");
@@ -487,7 +487,10 @@ describe("additive migration: space emoji/section and settings", () => {
     assert.equal(old.section, null);
     assert.deepEqual(migrated.getSettings(), { settings: { desk_thread_id: null } });
 
-    assert.equal(migrated.patchSpace("orchard", { emoji: "💾", section: "work" }).emoji, "💾");
+    assert.equal(
+      migrated.patchSpace("orchard", { emoji: "💾", section: "work" }).space.emoji,
+      "💾",
+    );
     migrated.patchSettings({ desk_thread_id: "desk-1" });
     db.close();
 

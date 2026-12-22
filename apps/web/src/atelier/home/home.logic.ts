@@ -1,12 +1,9 @@
-// What Home's left column says: the greeting, the one-line summary, when the sweep last checked,
-// and which Spaces have something running or waiting. Pure, so the copy rules are tested here.
-
-import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/models";
+// What Home's left column says: the greeting, the one-line summary and when the sweep last
+// checked. Pure, so the copy rules are tested here.
 
 import type { Space } from "../spaces/model";
 import type { QueueCard } from "../queue/model";
 import { spaceForCard } from "./cardMeta.logic";
-import { spaceMembers, threadActivity } from "../spaces/spaces.logic";
 
 export type DayPart = "morning" | "afternoon" | "evening";
 export const SHOW_NEEDS = "atelier:show-needs";
@@ -72,45 +69,6 @@ export function lastSweepCheck(body: unknown): string | null {
     if (best === null || ms > best.ms) best = { at, ms };
   }
   return best?.at ?? null;
-}
-
-export interface ActiveSpaceRow {
-  readonly space: Space;
-  readonly running: number;
-  readonly waiting: number;
-  /** The most recent update among the running and waiting threads, for the right-hand age. */
-  readonly since: string;
-}
-
-/**
- * Spaces with a thread running or waiting on the user: waiting first, then running, then the most
- * recent. Snoozed and settled asks count as idle, as they do in the sidebar.
- */
-export function activeSpaceRows(
-  spaces: ReadonlyArray<Space>,
-  threads: ReadonlyArray<EnvironmentThreadShell>,
-  now: string,
-): ReadonlyArray<ActiveSpaceRow> {
-  const rows: ActiveSpaceRow[] = [];
-  for (const space of spaces) {
-    let running = 0;
-    let waiting = 0;
-    let since = "";
-    for (const thread of spaceMembers(space, threads).members) {
-      const activity = threadActivity(thread, now);
-      if (activity === "idle") continue;
-      if (activity === "running") running += 1;
-      else waiting += 1;
-      if (thread.updatedAt > since) since = thread.updatedAt;
-    }
-    if (running + waiting > 0) rows.push({ space, running, waiting, since });
-  }
-  return rows.toSorted(
-    (left, right) =>
-      Number(right.waiting > 0) - Number(left.waiting > 0) ||
-      Number(right.running > 0) - Number(left.running > 0) ||
-      right.since.localeCompare(left.since),
-  );
 }
 
 /** The DOM id Home's index scrolls to; ids from the wire are made safe for a selector. */

@@ -18,10 +18,10 @@ export function SpaceActivityDot({
   const gt = useGT();
   const label =
     activity === "attention"
-      ? gt({ context: "a Space's state" })`Needs you`
+      ? gt({ context: "a project's state" })`Needs you`
       : activity === "running"
-        ? gt({ context: "a Space's state" })`Running`
-        : gt({ context: "a Space's state" })`Idle`;
+        ? gt({ context: "a project's state" })`Running`
+        : gt({ context: "a project's state" })`Idle`;
   return (
     <span
       id={id}

@@ -27,12 +27,13 @@ export function useAtelierActions(query: string): CommandPaletteActionItem[] {
   if (sample || !query.trim()) return [];
   const actions: CommandPaletteActionItem[] = [];
   for (const space of spaces) {
+    if (space.status === "dropped") continue;
     actions.push({
       kind: "action",
       value: "atelier-space:" + space.id,
       title: space.name,
-      description: gt`Space`,
-      searchTerms: [space.name, "space"],
+      description: gt`Project`,
+      searchTerms: [space.name, "space", "project"],
       icon: <FolderIcon className="size-4" />,
       run: async () => {
         await navigate({ to: "/spaces/$spaceId", params: { spaceId: space.id } });

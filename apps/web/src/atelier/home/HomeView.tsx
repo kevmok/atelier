@@ -1,7 +1,7 @@
-// Home: intro, index and active Spaces on the left (sticky as the cards scroll), filter chips and
+// Home: intro, index and projects on the left (sticky as the cards scroll), filter chips and
 // the cards in due-date groups on the right, the Ask box floating over the cards column. The
 // breakpoint is a container query on Home's own width, since the sidebar takes its share first;
-// below 1024px it is one column (intro, chips, cards, Spaces) without the index.
+// below 1024px it is one column (intro, chips, cards, projects) without the index.
 
 import { profile } from "../profile";
 import { T, useGT, useMessages } from "gt-react";
@@ -39,6 +39,7 @@ import { leadMeeting, meetingKey } from "./meetingPrep.logic";
 import { BuildToday, useBuildToday, type BuildStart } from "./BuildToday";
 import { DoNext, QuickOnes, SHOWN_STEPS, useLater } from "./DoNext";
 import { lastPlace, savePlace, saveScroll } from "./homePlace";
+import { HomeProjects } from "./HomeProjects";
 import { Promises } from "./Promises";
 import type { QueueCardActions } from "../queue/QueueCard";
 import { nextSteps, openSteps, type NextStep } from "./doNext.logic";
@@ -50,8 +51,8 @@ import { Toggle } from "../../components/ui/toggle";
 import { useNowMinute } from "../../hooks/useNowMinute";
 import { formatRelativeTimeLabel } from "../../timestampFormat";
 import { cn } from "~/lib/utils";
-import { AgeLabel } from "../NeedsYouCard";
 import type { Space } from "../spaces/model";
+import type { ProjectRow } from "../spaces/projects.logic";
 import { CardFoldContext, Glyph } from "../ui";
 import { CaptureBox } from "../work/CaptureBox";
 import { useCardsInView } from "./cardsInView";
@@ -66,7 +67,7 @@ import {
   type HomeFilterChip,
   type HomeGroupId,
 } from "./groups.logic";
-import { dayPart, readySummaryText, SHOW_NEEDS, type ActiveSpaceRow } from "./home.logic";
+import { dayPart, readySummaryText, SHOW_NEEDS } from "./home.logic";
 import { hasDraft } from "./cardMeta.logic";
 import { isInPopup } from "./homeKeys";
 import { useHomeRequest, type HomeRequest } from "./homeRequest";
@@ -83,7 +84,7 @@ export interface HomeCardItem {
   /** A queue card's deadline; thread cards always group first. */
   readonly deadline: string | null;
   readonly space: Space | null;
-  /** The kind or status icon the index shows when the card has no Space emoji. */
+  /** The kind or status icon the index shows when the card has no Project emoji. */
   readonly icon: ReactNode;
   readonly card: ReactNode;
   /** What the day's rows show besides: an agent's question, state and age, or a card's sources. */
@@ -570,77 +571,6 @@ function CardList({
   return <div className={cn("flex min-w-0 flex-col", dayRows ? "gap-1" : "gap-3")}>{rows}</div>;
 }
 
-function ActiveSpaces({
-  rows,
-  onOpenSpace,
-  onOpenAll,
-  className,
-}: {
-  rows: ReadonlyArray<ActiveSpaceRow>;
-  onOpenSpace: (spaceId: string) => void;
-  onOpenAll: () => void;
-  className?: string;
-}) {
-  const gt = useGT();
-  return (
-    <section
-      aria-label={gt`Active spaces`}
-      className={cn("flex min-w-0 flex-col gap-2", className)}
-    >
-      <div className="flex items-baseline justify-between gap-3">
-        <h2 className="text-sm text-muted-foreground">
-          <T>Active spaces</T>
-        </h2>
-        <button
-          type="button"
-          onClick={onOpenAll}
-          className="-mx-1 rounded-md px-1 text-sm text-foreground underline decoration-border underline-offset-4 transition-colors hover:decoration-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset focus-visible:outline-none"
-        >
-          <T>All spaces</T>
-        </button>
-      </div>
-      {rows.length === 0 ? (
-        <p className="text-sm text-muted-foreground">
-          <T>Nothing is running right now.</T>
-        </p>
-      ) : (
-        <ul className="-mx-1.5 flex flex-col">
-          {rows.map((row) => (
-            <li key={row.space.id} className="list-none">
-              <button
-                type="button"
-                onClick={() => onOpenSpace(row.space.id)}
-                className={cn(
-                  "flex h-10 w-full items-center gap-3 rounded-lg px-1.5 text-start transition-colors duration-150 hover:bg-accent/50",
-                  "focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset focus-visible:outline-none",
-                )}
-              >
-                <Glyph emoji={row.space.emoji ?? "·"} size="sm" />
-                <span className="min-w-0 flex-1 truncate text-body text-foreground">
-                  {row.space.name}
-                </span>
-                <span className="flex shrink-0 items-center gap-1.5 text-sm text-muted-foreground tabular-nums">
-                  {row.waiting > 0 ? (
-                    <span className="text-attention">{gt`${{ count: row.waiting }} waiting`}</span>
-                  ) : null}
-                  {row.waiting > 0 && row.running > 0 ? <span aria-hidden>·</span> : null}
-                  {row.running > 0 ? <span>{gt`${{ count: row.running }} running`}</span> : null}
-                  {row.since ? (
-                    <>
-                      <span aria-hidden>·</span>
-                      <AgeLabel since={row.since} />
-                    </>
-                  ) : null}
-                </span>
-              </button>
-            </li>
-          ))}
-        </ul>
-      )}
-    </section>
-  );
-}
-
 /** Card-shaped placeholders while threads load, so the first cards land where these sat. */
 function CardsSkeleton() {
   return (
@@ -691,7 +621,8 @@ export function HomeView({
   loading,
   lastChecked,
   note,
-  activeSpaces,
+  projects,
+  suggestedProjects = 0,
   onOpenSpace,
   onOpenAllSpaces,
   askBox,
@@ -711,7 +642,9 @@ export function HomeView({
   lastChecked: string | null;
   /** A quiet note under the summary: queue offline, or sample data. */
   note?: ReactNode;
-  activeSpaces: ReadonlyArray<ActiveSpaceRow>;
+  projects: ReadonlyArray<ProjectRow>;
+  /** How many projects agents found that wait for a yes or a no. */
+  suggestedProjects?: number;
   onOpenSpace: (spaceId: string) => void;
   onOpenAllSpaces: () => void;
   askBox: ReactNode;
@@ -1125,8 +1058,10 @@ export function HomeView({
                   onSelect={jump}
                 />
               </details>
-              <ActiveSpaces
-                rows={activeSpaces}
+              <HomeProjects
+                rows={projects}
+                now={now}
+                suggested={suggestedProjects}
                 onOpenSpace={onOpenSpace}
                 onOpenAll={onOpenAllSpaces}
               />
@@ -1307,8 +1242,10 @@ export function HomeView({
           </div>
           {/* One column: Spaces after the cards. Hidden (and out of the reading order) when the
               rail shows its own copy. */}
-          <ActiveSpaces
-            rows={activeSpaces}
+          <HomeProjects
+            rows={projects}
+            now={now}
+            suggested={suggestedProjects}
             onOpenSpace={onOpenSpace}
             onOpenAll={onOpenAllSpaces}
             className="@5xl:hidden"

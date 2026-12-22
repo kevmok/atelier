@@ -37,7 +37,7 @@ export function useDeskLauncher(): (project: WorkProject, text: string) => Promi
     const environmentId = EnvironmentId.make(target.environmentId);
     const projectId = ProjectId.make(target.id);
     if (!readEnvironmentScope(environmentId, AuthOrchestrationOperateScope)) {
-      return { ok: false, error: gt`This connection can't start threads in that project.` };
+      return { ok: false, error: gt`This connection can't start threads in that folder.` };
     }
     const settings = appAtomRegistry.get(serverEnvironment.settingsValueAtom(environmentId));
     const providers =
@@ -56,7 +56,7 @@ export function useDeskLauncher(): (project: WorkProject, text: string) => Promi
       now: Date.now(),
     });
     if (modelSelection === null) {
-      return { ok: false, error: gt`No provider is ready in that project. Set one up first.` };
+      return { ok: false, error: gt`No provider is ready in that folder. Set one up first.` };
     }
     const runtimeMode = settings
       ? resolveProjectSettings(settings, projectId, project).settings.defaultRuntimeMode

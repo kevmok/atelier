@@ -179,7 +179,7 @@ it("shows a missing folder, a loading folder and a failed one", async () => {
   const missing = screen.getByRole("region", { name: "old-space" });
   await expect.element(missing.getByText("Folder not found")).toBeVisible();
   await expect
-    .element(missing.getByText("It may have moved or been renamed. Fix the path in Edit Space."))
+    .element(missing.getByText("It may have moved or been renamed. Fix the path in Edit project."))
     .toBeVisible();
   await expect.element(missing.getByText("~/Downloads/old-space")).toBeVisible();
 
@@ -210,6 +210,6 @@ it("asks for folders when the Space has none", async () => {
   await using screen = await render(<SpaceFilesTab folders={["", "  "]} />);
   await expect.element(screen.getByText("No folders yet")).toBeVisible();
   await expect
-    .element(screen.getByText("Add folders in Edit Space to see their files here."))
+    .element(screen.getByText("Add folders in Edit project to see their files here."))
     .toBeVisible();
 });
