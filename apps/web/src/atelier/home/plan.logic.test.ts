@@ -14,7 +14,7 @@ import { fixtureQueueCards } from "../queue/fixtures";
 import { fixtureThreadShells } from "../fixtures";
 import { parsePulse } from "../pulse/model";
 import {
-  focusChoices,
+  rankedCards,
   nextPrompt,
   buildDay,
   cardSections,
@@ -49,7 +49,7 @@ it("keeps waits across a Central midnight and returns them when due or changed",
   };
   const rows = ["1", "2", "3", "4"].map(task);
   const today = buildDay(rows, plan, [], now);
-  expect(today.pins).toEqual(["1", "2", "3"]);
+  expect(today.pins).toEqual(["1", "2", "3", "4"]);
   expect(today.pending.has("1")).toBe(true);
   expect(today.needs.has("1")).toBe(false);
   const tomorrow = buildDay(rows, plan, [], Date.parse("2026-12-15T06:00:00Z"));
@@ -231,7 +231,7 @@ it("keeps outcome groups distinct and skips missing or duplicated cards", () => 
     ["Correct report", ["a", "b"]],
   ]);
 });
-it("ranks tomorrow by commitments and rolls only accepted choices into Focus", () => {
+it("ranks tomorrow by commitments and rolls only accepted choices into the plan", () => {
   const rows = [
     task("open"),
     { ...task("due"), deadline: "2026-12-15" },
@@ -263,7 +263,7 @@ it("recognizes legacy Pulse snapshots with a failed dependency", () => {
   expect(snapshot?.services?.map((s) => s.ok)).toEqual([false, false, true]);
 });
 
-it("suggests at most three actionable cards and explains their order without changing the plan", () => {
+it("ranks the cards for the plan and says why, without changing it", () => {
   const rows = ["other", "today", "urgent", "late", "waiting", "running"].map((key) => ({
     ...task(key),
     queue: {
@@ -287,13 +287,9 @@ it("suggests at most three actionable cards and explains their order without cha
     followUps: { waiting: [{ person: "Sam", date: "2026-12-16", version: sample.updated_at }] },
   };
   const day = buildDay(rows, plan, fixtureThreadShells(now, { includeQuiet: true }), now);
-  const choices = focusChoices(rows, day, now);
-  expect(choices.suggestions).toEqual(["late", "urgent", "today"]);
-  expect(choices.rows.slice(0, 3).map((r) => r.reason)).toEqual(["late", "urgent", "today"]);
-  expect(choices.rows.filter((r) => r.waiting).map((r) => r.item.key)).toEqual([
-    "waiting",
-    "running",
-  ]);
+  const choices = rankedCards(rows, day, now);
+  expect(choices.slice(0, 3).map((r) => r.reason)).toEqual(["late", "urgent", "today"]);
+  expect(choices.filter((r) => r.waiting).map((r) => r.item.key)).toEqual(["waiting", "running"]);
   expect(day.pins).toEqual(["other"]);
   expect(nextPrompt(rows, day, now)?.kind).toBe("focus");
 });

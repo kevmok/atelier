@@ -72,13 +72,19 @@ export function buildLaunchCommand(input: {
   readonly modelSelection: ModelSelection;
   readonly runtimeMode: RuntimeMode;
   readonly group: ThreadGroup | null;
+  readonly attachments?: StartThreadTurnInput["message"]["attachments"];
   readonly createdAt: string;
 }): { readonly environmentId: EnvironmentId; readonly input: StartThreadTurnInput } {
   return {
     environmentId: input.environmentId,
     input: {
       threadId: input.threadId,
-      message: { messageId: input.messageId, role: "user", text: input.text, attachments: [] },
+      message: {
+        messageId: input.messageId,
+        role: "user",
+        text: input.text,
+        attachments: input.attachments ?? [],
+      },
       modelSelection: input.modelSelection,
       titleSeed: input.title,
       runtimeMode: input.runtimeMode,

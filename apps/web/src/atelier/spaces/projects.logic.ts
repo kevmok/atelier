@@ -66,7 +66,7 @@ export function projectRows(
   );
 }
 
-/** What "Work on this" writes in the lead's message box. The user reads it before it goes. */
+/** What "Work on this" writes in the project's message box. The user reads it before it goes. */
 export function workMessage(space: Space): string {
   const due = [space.due, space.due_what].filter(Boolean).join(": ");
   return [
@@ -77,6 +77,12 @@ export function workMessage(space: Space): string {
     ...(space.links.length === 0 ? [] : [`Links:\n${linksText(space.links)}`]),
     "Do as much of this as you can, then show me what's ready and what needs me. Don't send or post anything.",
   ].join("\n\n");
+}
+
+/** A new chat's first message: what the user typed, and the project an agent should read first. */
+export function newChatMessage(space: Pick<Space, "id" | "name">, text: string): string {
+  const about = `This is about my project ${space.name}. Read it first with list_projects (id: ${space.id}).`;
+  return text.trim() === "" ? about : `${text.trim()}\n\n${about}`;
 }
 
 /** What the edit form holds. Every field is text, so an empty one hands it back to the agents. */

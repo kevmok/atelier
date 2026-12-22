@@ -1,4 +1,3 @@
-import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/models";
 import { T, useGT } from "gt-react";
 import {
   ArrowUpIcon,
@@ -9,7 +8,14 @@ import {
   PlusIcon,
   XIcon,
 } from "lucide-react";
-import { useRef, useState, type DragEvent, type ReactNode } from "react";
+import {
+  useImperativeHandle,
+  useRef,
+  useState,
+  type DragEvent,
+  type ReactNode,
+  type Ref,
+} from "react";
 
 import { Button } from "../../components/ui/button";
 import { Spinner } from "../../components/ui/spinner";
@@ -33,38 +39,52 @@ function useIntakeErrorText() {
         : gt`That's more attachments than one message can carry.`;
 }
 
-/**
- * A small composer for the Space's lead: text, plus files from paste, drop or the + picker.
- * Messages queue behind the lead's run, like the composer's queue.
- */
+export interface ComposerHandle {
+  /** Adds `text` under what is already typed and moves focus there. Nothing is sent. */
+  readonly write: (text: string) => void;
+}
+
+/** A small composer: text, plus files from paste, drop or the + picker. */
 export function SpaceComposer({
-  lead,
+  label,
   canSend,
   onSend,
   placeholder,
   sentNote,
+  target,
+  ref,
 }: {
-  lead: EnvironmentThreadShell | null;
+  /** Names the box, such as "Ask Desk". */
+  label: string;
   canSend: boolean;
-  /** Shown in the empty field once there is a lead. Defaults to "Message <lead title>". */
-  placeholder?: string;
-  /** Replaces "Queued for the lead." after a send. */
-  sentNote?: ReactNode;
-  onSend: (
-    lead: EnvironmentThreadShell,
-    text: string,
-    attachments: ReadonlyArray<LeadAttachment>,
-  ) => Promise<CardActionResult>;
+  placeholder: string;
+  /** Shown after a send. */
+  sentNote: ReactNode;
+  /** Where the message goes, beside the + picker. */
+  target?: ReactNode;
+  ref?: Ref<ComposerHandle> | undefined;
+  onSend: (text: string, attachments: ReadonlyArray<LeadAttachment>) => Promise<CardActionResult>;
 }) {
   const gt = useGT();
   const intakeErrorText = useIntakeErrorText();
   const fileInput = useRef<HTMLInputElement>(null);
+  const field = useRef<HTMLTextAreaElement>(null);
   const [text, setText] = useState("");
   const [attachments, setAttachments] = useState<ReadonlyArray<LeadAttachment>>([]);
   const [state, setState] = useState<SendState>({ kind: "idle" });
   const [dragging, setDragging] = useState(false);
-  const disabled = lead === null || !canSend;
+  const disabled = !canSend;
   const sending = state.kind === "sending";
+  useImperativeHandle(
+    ref,
+    () => ({
+      write: (added) => {
+        setText((current) => (current.trim() === "" ? added : `${current.trimEnd()}\n\n${added}`));
+        field.current?.focus();
+      },
+    }),
+    [],
+  );
 
   const take = (files: ReadonlyArray<File>) => {
     if (files.length === 0 || disabled) return;
@@ -79,10 +99,9 @@ export function SpaceComposer({
 
   const send = async () => {
     const message = text.trim();
-    if (lead === null || disabled || sending || (message === "" && attachments.length === 0))
-      return;
+    if (disabled || sending || (message === "" && attachments.length === 0)) return;
     setState({ kind: "sending" });
-    const result = await onSend(lead, message, attachments);
+    const result = await onSend(message, attachments);
     if (result.ok) {
       setText("");
       const sent = new Set(attachments.map((attachment) => attachment.id));
@@ -102,7 +121,7 @@ export function SpaceComposer({
   const canSubmit = !disabled && !sending && (text.trim() !== "" || attachments.length > 0);
 
   return (
-    <section aria-label={gt`Message the lead`} className="flex flex-col">
+    <section aria-label={label} className="flex flex-col">
       <div
         onDragOver={(event) => {
           if (disabled || !event.dataTransfer.types.includes("Files")) return;
@@ -154,15 +173,12 @@ export function SpaceComposer({
           </ul>
         ) : null}
         <textarea
-          aria-label={gt`Message to the lead`}
+          ref={field}
+          aria-label={gt`Message`}
           rows={2}
           className="field-sizing-content max-h-64 min-h-14 w-full resize-none bg-transparent px-2.5 py-1.5 text-base text-foreground pointer-fine:text-body outline-none wrap-anywhere placeholder:text-muted-foreground disabled:cursor-not-allowed"
           disabled={disabled || sending}
-          placeholder={
-            lead === null
-              ? gt`Set a lead to message this project.`
-              : (placeholder ?? gt`Message ${{ title: lead.title }}`)
-          }
+          placeholder={placeholder}
           value={text}
           onChange={(event) => {
             setText(event.target.value);
@@ -204,6 +220,7 @@ export function SpaceComposer({
           >
             <PlusIcon />
           </Button>
+          {target}
           <span className="min-w-0 flex-1 truncate text-meta text-muted-foreground" role="status">
             {state.kind === "sending" ? (
               <span className="inline-flex items-center gap-1.5">
@@ -213,7 +230,7 @@ export function SpaceComposer({
             ) : state.kind === "sent" ? (
               <span className="inline-flex items-center gap-1.5">
                 <CheckIcon aria-hidden className="size-3.5 text-success" />
-                {sentNote ?? <T>Queued for the lead.</T>}
+                {sentNote}
               </span>
             ) : state.kind === "error" ? (
               <span className="inline-flex items-center gap-1.5 text-destructive-foreground">
@@ -224,7 +241,7 @@ export function SpaceComposer({
           </span>
           <button
             type="button"
-            aria-label={gt`Send to the lead`}
+            aria-label={gt`Send`}
             disabled={!canSubmit}
             onClick={() => void send()}
             className={cn(

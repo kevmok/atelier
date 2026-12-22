@@ -12,12 +12,15 @@ import { cn } from "~/lib/utils";
 import { request } from "../queue/api";
 import { centralDate } from "../queue/time.logic";
 import { MeetingPrep, type useMeetingVisibility } from "./MeetingPrep";
-import { isLive } from "./meetingPrep.logic";
+import { clockTime, isLive } from "./meetingPrep.logic";
 import type { Meeting } from "./sweep.logic";
 import { formatMeetingDate } from "../spaces/meetings/meetings.logic";
 import type { SpacesWorld } from "../spaces/world";
 import type { HomeCardItem } from "./HomeView";
-import { Guide, Planner, type HomeDialog } from "./Guidance";
+import { Guide, type HomeDialog } from "./Guidance";
+import { PlanDay } from "./PlanDay";
+import type { PlanEntry } from "./proposal.logic";
+import type { BuildIdea } from "./sweep.logic";
 import type { View } from "./plan.logic";
 import { tomorrowChoices } from "./sweep.logic";
 import { isEvening, type groupRelated, type Day } from "./plan.logic";
@@ -45,22 +48,40 @@ function Links({ items, jump }: ListProps) {
 
 export function PlanRail({
   day,
+  plan,
   items,
   jump,
   onRisk,
-}: ListProps & { day: Day; onRisk: (id: string) => void }) {
+  onOpenPlan,
+}: ListProps & {
+  day: Day;
+  plan: readonly PlanEntry[];
+  onRisk: (id: string) => void;
+  onOpenPlan: () => void;
+}) {
   const gt = useGT();
-  if (!day.pins.length && !day.people.length && !day.risks.size) return null;
+  if (!plan.length && !day.people.length && !day.risks.size) return null;
   return (
     <div className="flex flex-col gap-2">
-      {day.pins.length ? (
-        <h2 className="font-medium">
-          <T>Today's focus</T>{" "}
-          <span className="text-muted-foreground tabular-nums">{day.pins.length}/3</span>
-        </h2>
-      ) : null}
-      {day.pins.length ? (
-        <Links items={items.filter((i) => day.pins.includes(i.key))} jump={jump} />
+      {plan.length ? (
+        <section aria-label={gt`Today's plan`} className="flex min-w-0 flex-col gap-1">
+          <h2 className="font-medium">
+            <T>Today's plan</T>
+          </h2>
+          {plan.map(({ key, title, start, item }) => (
+            <button
+              key={key}
+              type="button"
+              onClick={() => (item ? jump(item) : onOpenPlan())}
+              className="flex w-full min-w-0 items-baseline gap-3 rounded-md py-1 text-start text-sm hover:underline"
+            >
+              <span className="w-16 shrink-0 text-xs text-muted-foreground tabular-nums">
+                {start === null ? gt`Any time` : clockTime(new Date(start).toISOString())}
+              </span>
+              <span className="min-w-0 wrap-anywhere">{title}</span>
+            </button>
+          ))}
+        </section>
       ) : null}
       {day.people.length ? (
         <section className="mt-2 min-w-0">
@@ -132,7 +153,7 @@ function Review({
     due: gt`Due tomorrow`,
     follow: gt`Follow up`,
     needs: gt`Needs you`,
-    focus: gt`In focus`,
+    focus: gt`In today’s plan`,
   };
   const [done, setDone] = useState<{ id: string; title: string }[] | null | "failed">(null);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- query resolved cards only while the review is open
@@ -186,7 +207,7 @@ function Review({
       {(!incomplete && choices.length) || day.next.length ? (
         <section className="border-b pb-3">
           <h3 className="mb-2 font-medium">
-            <T>Tomorrow’s focus</T> · {day.next.length}/3
+            <T>Tomorrow’s plan</T>
           </h3>
           {day.next.length ? (
             <>
@@ -266,7 +287,8 @@ export function Briefing(
     setMode: (mode: HomeDialog) => void;
     setTips: (enabled: boolean) => void;
     changeView: (view: View) => void;
-    saveFocus: (pins: readonly string[]) => void;
+    ideas: readonly BuildIdea[];
+    savePlan: (pins: readonly string[], at: Readonly<Record<string, number>>) => void;
     incomplete: boolean;
     promptKind: string | undefined;
     /** A suggestion with its own filled button is showing, so these stay outlined. */
@@ -316,7 +338,7 @@ export function Briefing(
       props.items.some((i) => i.queue) &&
       (!isEvening(props.now) || props.day.pins.length > 0) ? (
         <Button variant="outline" size="sm" onClick={() => setMode("plan")}>
-          {props.day.pins.length ? <T>Edit focus</T> : <T>Plan my day</T>}
+          {props.day.pins.length ? <T>Edit plan</T> : <T>Plan my day</T>}
         </Button>
       ) : null}
       {promptKind !== "meeting" ? (
@@ -355,7 +377,7 @@ export function Briefing(
           {mode === "guide" ? (
             <Guide {...props} />
           ) : mode === "plan" ? (
-            <Planner key={props.day.today} {...props} />
+            <PlanDay key={props.day.today} {...props} />
           ) : (
             <DialogPanel>
               {mode === "prep" ? (

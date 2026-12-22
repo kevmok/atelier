@@ -10,6 +10,7 @@ import {
   linkChanges,
   linksText,
   loggedDate,
+  newChatMessage,
   parseLinks,
   projectForm,
   projectRows,
@@ -175,4 +176,11 @@ describe("reading a project from the queue", () => {
     ]);
     expect(readProjectLog({ space: {} })).toEqual([]);
   });
+});
+
+it("tells a new chat which project to read, after what the user typed", () => {
+  const space = { id: "atlas", name: "Atlas" };
+  const about = "This is about my project Atlas. Read it first with list_projects (id: atlas).";
+  expect(newChatMessage(space, " What's left? ")).toBe(`What's left?\n\n${about}`);
+  expect(newChatMessage(space, "")).toBe(about);
 });

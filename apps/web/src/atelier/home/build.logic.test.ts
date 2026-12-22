@@ -4,7 +4,7 @@ import { fixturePromise, fixtureQueueCards } from "../queue/fixtures";
 import { buildIdeas, freeTime } from "./build.logic";
 import { queueItem } from "./home.logic";
 import { openSteps } from "./doNext.logic";
-import { buildDay, emptyPlan, focusChoices, inView } from "./plan.logic";
+import { buildDay, emptyPlan, inView, rankedCards } from "./plan.logic";
 import { emptySweep, readBrief } from "./sweep.logic";
 
 const HOURS = { workdays: [1, 2, 3, 4, 5], workdayStart: 8, workdayEnd: 18 };
@@ -135,8 +135,6 @@ describe("on hold, and not agreed to yet", () => {
     expect(inView("needs", day, "qc-promise")).toBe(false);
     expect(inView("waiting", day, "qc-promise")).toBe(false);
     expect(openSteps(items, day)).toEqual([]);
-    expect(focusChoices(items, day, NOW).rows.map((row) => row.item.key)).not.toContain(
-      "qc-promise",
-    );
+    expect(rankedCards(items, day, NOW).map((row) => row.item.key)).not.toContain("qc-promise");
   });
 });

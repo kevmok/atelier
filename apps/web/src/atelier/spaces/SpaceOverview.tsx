@@ -316,6 +316,7 @@ export function SpaceOverview({
   decisions,
   onAddThreads,
   onEditStep,
+  onWork,
   onViewChats,
   onViewPullRequests,
 }: {
@@ -329,6 +330,7 @@ export function SpaceOverview({
   decisions: ReactNode;
   onAddThreads: () => void;
   onEditStep: () => void;
+  onWork: (text: string) => void;
   onViewChats: () => void;
   onViewPullRequests: () => void;
 }) {
@@ -338,7 +340,7 @@ export function SpaceOverview({
       {world.threadGroupsOff ? <ThreadGroupsOffNote /> : null}
       {space.status === "suggested" ? <SuggestedProject world={world} space={space} /> : null}
       <div className="flex flex-col gap-4">
-        <NextStep world={world} space={space} onEdit={onEditStep} />
+        <NextStep world={world} space={space} onWork={onWork} onEdit={onEditStep} />
         <CatchUp
           space={space}
           lead={lead}

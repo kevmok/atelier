@@ -119,9 +119,9 @@ function queueItem(
 function LiveDeskAskBox({ world }: { world: SpacesWorld }) {
   const desk = useDesk();
   const navigate = useNavigate();
-  const send: SpacesWorld["sendToLead"] = async (lead, text, attachments) => {
+  const send: SpacesWorld["sendToThread"] = async (lead, text, attachments) => {
     const at = Date.now();
-    const result = await world.sendToLead(lead, text, attachments);
+    const result = await world.sendToThread(lead, text, attachments);
     if (result.ok) {
       track("desk.ask");
       useDeskAsk.setState({
@@ -427,7 +427,7 @@ function FixtureHome() {
           newThread: () => {},
         }}
         onAnswerPromise={queueActions.answerPromise}
-        askBox={<DeskAskBox desk={desk} canSend={world.canOperate} onSend={world.sendToLead} />}
+        askBox={<DeskAskBox desk={desk} canSend={world.canOperate} onSend={world.sendToThread} />}
       />
     </CardSpacesProvider>
   );

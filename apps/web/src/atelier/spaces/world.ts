@@ -6,7 +6,11 @@ import { useAtomValue } from "@effect/atom-react";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/models";
 import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
-import { AuthOrchestrationOperateScope, type ThreadGroup } from "@t3tools/contracts";
+import {
+  AuthOrchestrationOperateScope,
+  type ScopedThreadRef,
+  type ThreadGroup,
+} from "@t3tools/contracts";
 import { useNavigate } from "@tanstack/react-router";
 import * as Schema from "effect/Schema";
 import { useGT, useMessages } from "gt-react";
@@ -25,8 +29,6 @@ import { useOrchestrationCommand } from "../../state/use-orchestration-command";
 import { buildThreadRouteParams } from "../../threadRoutes";
 import type { CardActionResult } from "../NeedsYouCard";
 import { slackApp } from "../queue/slackApp";
-import { openCapture } from "../work/CaptureDialogHost";
-import { draftInThread } from "../work/draftInThread";
 import { spacesApi, type SpacesTransport } from "./api";
 import {
   createMemorySpacesTransport,
@@ -37,7 +39,8 @@ import {
 } from "./fixtures";
 import { useLeadMessageSender, type LeadAttachment } from "./leadMessage";
 import type { Space } from "./model";
-import { nextFormerLeads, sameThreadGroup, spaceMembers } from "./spaces.logic";
+import { nextFormerLeads, sameThreadGroup } from "./spaces.logic";
+import { useStartChat } from "./startChat";
 import {
   createSpacesStore,
   useLiveSpacesStore,
@@ -74,10 +77,14 @@ export interface SpacesWorld {
   readonly openPullRequest: (url: string) => void;
   /** A project's link: Slack in its app, the rest in the browser. */
   readonly openLink: (url: string) => void;
-  /** Opens the lead chat with `text` written, or a new thread without a lead. Nothing is sent. */
-  readonly startWork: (space: Space, text: string) => void;
-  readonly sendToLead: (
-    lead: EnvironmentThreadShell,
+  /** Starts a chat in the project with `text`, and opens it. */
+  readonly startChat: (
+    space: Space,
+    text: string,
+    attachments: ReadonlyArray<LeadAttachment>,
+  ) => Promise<CardActionResult>;
+  readonly sendToThread: (
+    thread: EnvironmentThreadShell,
     text: string,
     attachments: ReadonlyArray<LeadAttachment>,
   ) => Promise<CardActionResult>;
@@ -134,16 +141,13 @@ export function useLiveSpacesWorld(): SpacesWorld {
     FormerLeadsSchema,
   );
   const setGroups = useLiveSetGroups();
-  const sendToLead = useLeadMessageSender();
+  const sendToThread = useLeadMessageSender();
   const openInBrowser = useOpenInSystemBrowser(null);
+  const openRef = (ref: ScopedThreadRef) =>
+    void navigate({ to: "/$environmentId/$threadId", params: buildThreadRouteParams(ref) });
   const openThread = (thread: EnvironmentThreadShell) =>
-    void navigate({
-      to: "/$environmentId/$threadId",
-      params: buildThreadRouteParams({
-        environmentId: thread.environmentId,
-        threadId: thread.id,
-      }),
-    });
+    openRef({ environmentId: thread.environmentId, threadId: thread.id });
+  const startChat = useStartChat(openRef);
   return {
     fixtures: false,
     status,
@@ -174,14 +178,8 @@ export function useLiveSpacesWorld(): SpacesWorld {
         .then((opened) => (opened ? undefined : openInBrowser(url)))
         .catch(() => undefined);
     },
-    startWork: (space, text) => {
-      const { lead } = spaceMembers(space, threads);
-      if (lead === null || !readEnvironmentScope(lead.environmentId, AuthOrchestrationOperateScope))
-        return openCapture({ text, spaceId: space.id });
-      draftInThread(lead, text);
-      openThread(lead);
-    },
-    sendToLead,
+    startChat,
+    sendToThread,
   };
 }
 
@@ -194,7 +192,12 @@ export type SpacesWorldCall =
   | { readonly type: "open-home" }
   | { readonly type: "open-pull-request"; readonly url: string }
   | { readonly type: "open-link"; readonly url: string }
-  | { readonly type: "start-work"; readonly spaceId: string; readonly text: string }
+  | {
+      readonly type: "start-chat";
+      readonly spaceId: string;
+      readonly text: string;
+      readonly attachments: ReadonlyArray<string>;
+    }
   | {
       readonly type: "send";
       readonly threadId: string;
@@ -336,11 +339,19 @@ export function useFixtureSpacesWorld(fixture: FixtureSpaces): SpacesWorld {
     },
     openPullRequest: (url) => onCall({ type: "open-pull-request", url }),
     openLink: (url) => onCall({ type: "open-link", url }),
-    startWork: (space, text) => onCall({ type: "start-work", spaceId: space.id, text }),
-    sendToLead: async (lead, text, attachments) => {
+    startChat: async (space, text, attachments) => {
+      onCall({
+        type: "start-chat",
+        spaceId: space.id,
+        text,
+        attachments: attachments.map((attachment) => attachment.name),
+      });
+      return { ok: true };
+    },
+    sendToThread: async (thread, text, attachments) => {
       onCall({
         type: "send",
-        threadId: lead.id,
+        threadId: thread.id,
         text,
         attachments: attachments.map((attachment) => attachment.name),
       });

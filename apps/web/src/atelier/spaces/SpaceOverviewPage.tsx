@@ -1,7 +1,7 @@
 import { threadKey } from "@t3tools/client-runtime/state/entities";
 import { T, useGT, plural, part } from "gt-react";
 import { PencilIcon, PlusIcon } from "lucide-react";
-import { useState, type KeyboardEvent, type ReactNode } from "react";
+import { useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { useStore } from "zustand";
 
 import { isElectron } from "~/env";
@@ -33,7 +33,8 @@ import { fixtureSpaceCards } from "./fixtures";
 import { useSpaceMeetingCount } from "./meetings/SpaceMeetings";
 import type { Space } from "./model";
 import { ProjectTags } from "./ProjectParts";
-import { SpaceComposer } from "./SpaceComposer";
+import { ProjectComposer } from "./ProjectComposer";
+import type { ComposerHandle } from "./SpaceComposer";
 import { AddThreadsDialog, EditSpaceDialog } from "./SpaceDialogs";
 import { SpaceFilesTab } from "./SpaceFilesTab";
 import { SpaceMeetingsTab } from "./SpaceMeetingsTab";
@@ -412,7 +413,7 @@ function SpaceBody({
   onEditStep: () => void;
 }) {
   const gt = useGT();
-  const { lead } = members;
+  const composer = useRef<ComposerHandle>(null);
   const chats = spaceChats({
     members,
     threads: world.threads,
@@ -487,6 +488,7 @@ function SpaceBody({
               decisions={decisions}
               onAddThreads={onAddThreads}
               onEditStep={onEditStep}
+              onWork={(text) => composer.current?.write(text)}
               onViewChats={() => onTabChange("chats")}
               onViewPullRequests={() => onTabChange("prs")}
             />
@@ -517,13 +519,13 @@ function SpaceBody({
       {/* Sticks to the bottom of the scroll area, over the end of the page, like Glasshouse. */}
       <div className="sticky bottom-0 z-10 bg-background">
         <div className="mx-auto w-full max-w-3xl px-6 pt-2 pb-6">
-          <SpaceComposer
+          <ProjectComposer
             // The route keeps this tree when only the Space changes, so a draft must not follow it.
-            key={`${space.id}:${lead?.id ?? ""}`}
-            lead={lead}
-            canSend={lead !== null && world.canOperate(lead)}
-            onSend={world.sendToLead}
-            placeholder={gt`Ask anything in ${{ name: space.name }}…`}
+            key={space.id}
+            ref={composer}
+            world={world}
+            space={space}
+            chats={chats}
           />
         </div>
       </div>

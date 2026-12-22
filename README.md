@@ -42,7 +42,7 @@ node atelier.mjs status
 
 | If you want help with | Enable | Try asking |
 | --- | --- | --- |
-| Picking today's focus | `briefing` | “Which three outcomes matter most, and what can wait?” |
+| Planning today | `briefing` | “Which three outcomes matter most, and what can wait?” |
 | Finding requests | `triage` | “Show me direct asks I haven't answered. Skip FYIs.” |
 | Meeting prep | `meetings` | “Here’s my agenda. What should I ask before we decide?” |
 | Waiting on someone | `follow-ups` | “Has anyone replied since I asked? Draft a reminder if needed.” |

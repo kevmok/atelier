@@ -46,7 +46,6 @@ function Tools({ card, plan, save, day, publish, fixtures }: Controls & { card: 
   const [date, setDate] = useState("");
   const id = card.id;
   const focused = day.pins.includes(id);
-  const full = day.pins.length >= 3 && !focused;
   const waits = plan.followUps[id] ?? [];
   const status = day.handoffs.get(id);
   const slack = !!publish && hasSlackThread(card.source_links);
@@ -65,13 +64,14 @@ function Tools({ card, plan, save, day, publish, fixtures }: Controls & { card: 
     save({
       ...plan,
       date: day.today,
+      at: day.at,
       pins: focused ? day.pins.filter((k) => k !== id) : [...day.pins, id],
     });
     if (!focused && firstTip("focus", fixtures))
       toastManager.add({
         type: "success",
-        title: gt`Added to Focus · ${{ count: day.pins.length + 1 }} of 3`,
-        description: gt`Open Focus to see today’s picks.`,
+        title: gt`Added to today’s plan`,
+        description: gt`Open Plan to see everything in it.`,
       });
   };
   const update = (next: typeof waits) => {
@@ -86,8 +86,7 @@ function Tools({ card, plan, save, day, publish, fixtures }: Controls & { card: 
     <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
       <button
         type="button"
-        className="inline-flex min-h-6 items-center gap-1 hover:text-foreground disabled:opacity-60 pointer-coarse:min-h-11"
-        disabled={full}
+        className="inline-flex min-h-6 items-center gap-1 hover:text-foreground pointer-coarse:min-h-11"
         aria-pressed={focused}
         onClick={toggle}
       >
@@ -95,7 +94,7 @@ function Tools({ card, plan, save, day, publish, fixtures }: Controls & { card: 
           aria-hidden
           className={focused ? "size-3.5 fill-current text-foreground" : "size-3.5"}
         />
-        {focused ? gt`In focus` : full ? gt`Focus full` : gt`Focus`}
+        {focused ? gt`In today’s plan` : gt`Add to plan`}
       </button>
       <Popover open={open} onOpenChange={setOpen}>
         <PopoverTrigger className="inline-flex min-h-7 min-w-0 max-w-full items-center pointer-coarse:min-h-11">

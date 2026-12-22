@@ -48,12 +48,20 @@ it("shows the user's part, the next step and its date, and starts the work in th
   await expect.element(step.getByText("due Sun", { exact: true })).toBeVisible();
   await expect.element(step.getByText("Taylor presents it")).toBeVisible();
 
+  // The message waits in the box below, for a new chat. The user reads it and sends it.
   await userEvent.click(step.getByRole("button", { name: "Work on this" }));
+  const composer = screen.getByRole("region", { name: "Message this project" });
+  await expect.element(composer.getByRole("textbox", { name: "Message" })).toHaveFocus();
+  await expect.element(composer.getByRole("button", { name: "New chat" })).toBeVisible();
+  expect(calls).toEqual([]);
+  await userEvent.click(composer.getByRole("button", { name: "Send" }));
+  await expect.element(composer.getByText("Sent.")).toBeVisible();
   expect(calls).toEqual([
     {
-      type: "start-work",
+      type: "start-chat",
       spaceId: ID.atlas,
       text: expect.stringContaining("Next step on Atlas: Choose the chart layout"),
+      attachments: [],
     },
   ]);
 });

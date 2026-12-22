@@ -86,6 +86,7 @@ export function DeskAskBox({
   ) => Promise<CardActionResult>;
 }) {
   const gt = useGT();
+  const { shell } = desk;
   const boxRef = useRef<HTMLDivElement>(null);
   // "Start Desk" unmounts with the stand-in; when the composer mounts in its place, focus goes
   // into its field instead of dropping to the page.
@@ -97,14 +98,14 @@ export function DeskAskBox({
   };
   return (
     <div ref={boxRef} className={cn(FLOAT_CLASS)} data-desk-status={desk.status}>
-      {desk.status === "ready" && desk.shell !== null ? (
+      {desk.status === "ready" && shell !== null ? (
         <div ref={onComposerMount} className="contents">
           <SpaceComposer
-            lead={desk.shell}
-            canSend={canSend(desk.shell)}
+            label={gt`Ask Desk`}
+            canSend={canSend(shell)}
             placeholder={gt`Ask Desk anything, or tell it what to change…`}
             sentNote={<T>Sent to Desk.</T>}
-            onSend={onSend}
+            onSend={(text, attachments) => onSend(shell, text, attachments)}
           />
         </div>
       ) : (

@@ -17,7 +17,10 @@ const FollowUp = Schema.Struct({
 });
 export const PlanSchema = Schema.Struct({
   date: Schema.String,
+  /** Today's plan in order: card keys, and `build:<id>` for a piece of real work. */
   pins: Schema.Array(Schema.String),
+  /** When each one starts, for those that got a time. */
+  at: Schema.optional(Schema.Record(Schema.String, Schema.Number)),
   next: Schema.optional(Schema.Struct({ date: Schema.String, pins: Schema.Array(Schema.String) })),
   followUps: Schema.Record(Schema.String, Schema.Array(FollowUp)),
   handoffs: Schema.Record(
@@ -29,6 +32,9 @@ export type Plan = typeof PlanSchema.Type;
 export const emptyPlan: Plan = { date: "", pins: [], followUps: {}, handoffs: {} };
 export const views = ["needs", "focus", "waiting", "all"] as const;
 export type View = (typeof views)[number];
+
+/** A build idea's key in the plan. Ideas are not cards. */
+export const buildKey = (id: string) => `build:${id}`;
 
 type SweepSchedule = Pick<
   typeof profile,
@@ -87,11 +93,16 @@ export function buildDay(
   hidden: readonly string[] = [],
 ) {
   const today = centralDate(now);
-  const active = (keys: readonly string[]) =>
-    keys.filter((key) => items.some((i) => i.key === key)).slice(0, 3);
+  const cards = new Map(items.map((item) => [item.key, item]));
+  const builds = (sweep.build ?? []).filter(
+    ({ card }) => card === undefined || cards.get(card)?.queue?.held_at === null,
+  );
+  const open = new Set([...cards.keys(), ...builds.map(({ id }) => buildKey(id))]);
+  const active = (keys: readonly string[]) => keys.filter((key) => open.has(key));
   const pins = active(
     plan.date === today ? plan.pins : plan.next?.date === today ? plan.next.pins : [],
   );
+  const at = plan.date === today ? (plan.at ?? {}) : {};
   const next = plan.next?.date === addDays(today, 1) ? active(plan.next.pins) : [];
   const people: { person: string; date: string; id: string; reply?: string | undefined }[] = [];
   const pending = new Set<string>();
@@ -193,6 +204,7 @@ export function buildDay(
   return {
     today,
     pins,
+    at,
     next,
     pending,
     needs,
@@ -326,7 +338,7 @@ export function cardSections(
   return result;
 }
 
-const priorityOrder = [
+export const priorityOrder = [
   "blocked",
   "review",
   "late",
@@ -340,12 +352,9 @@ const priorityOrder = [
   "ask",
   "other",
 ] as const;
+export type Reason = (typeof priorityOrder)[number];
 /** Why a card matters now, strongest reason first. */
-export function priority(
-  item: HomeCardItem,
-  day: Day,
-  now: number,
-): (typeof priorityOrder)[number] {
+export function priority(item: HomeCardItem, day: Day, now: number): Reason {
   const status = day.handoffs.get(item.key);
   if (status === "blocked" || status === "review") return status;
   const group = deadlineGroup(item.deadline, now);
@@ -362,7 +371,8 @@ export function priority(
   return "other";
 }
 
-export function focusChoices(items: readonly HomeCardItem[], day: Day, now: number) {
+/** Every card that can go in the day's plan, strongest reason first. */
+export function rankedCards(items: readonly HomeCardItem[], day: Day, now: number) {
   const rows = items
     .filter((item) => item.queue && !day.asked.has(item.key))
     .map((item) => {
@@ -376,11 +386,7 @@ export function focusChoices(items: readonly HomeCardItem[], day: Day, now: numb
         deadlineSortMs(a.item.deadline) - deadlineSortMs(b.item.deadline) ||
         (b.item.queue?.score ?? 0) - (a.item.queue?.score ?? 0),
     );
-  const suggestions = rows
-    .filter((row) => !row.waiting && day.needs.has(row.item.key) && row.reason !== "other")
-    .slice(0, 3)
-    .map((row) => row.item.key);
-  return { rows, suggestions };
+  return rows;
 }
 
 export function nextPrompt(items: readonly HomeCardItem[], day: Day, now: number) {

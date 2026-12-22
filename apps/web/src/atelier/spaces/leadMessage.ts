@@ -115,7 +115,7 @@ async function uploadFiles(
 }
 
 /** The attachments for `startTurn`: images compressed and inline, files uploaded first. */
-async function prepareLeadAttachments(
+export async function prepareLeadAttachments(
   environmentId: EnvironmentId,
   attachments: ReadonlyArray<LeadAttachment>,
 ): Promise<ReadonlyArray<ChatAttachment | UploadChatAttachment>> {

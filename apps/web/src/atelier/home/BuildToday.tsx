@@ -13,7 +13,7 @@ import { buildIdeas, freeTime } from "./build.logic";
 import { useDuration } from "./DayRow";
 import type { HomeCardItem } from "./HomeView";
 import { clockTime } from "./meetingPrep.logic";
-import type { Day } from "./plan.logic";
+import { buildKey, type Day } from "./plan.logic";
 import type { BuildIdea } from "./sweep.logic";
 
 const ChoicesSchema = Schema.Struct({
@@ -25,7 +25,7 @@ const ChoicesSchema = Schema.Struct({
 });
 const choicesKey = storageKeyFor("atelier:build-today");
 
-function useChoices(sample: boolean, today: string) {
+export function useBuildChoices(sample: boolean, today: string) {
   const [stored, save] = useLocalStorage(
     sample ? choicesKey + ":sample" : choicesKey,
     { date: "", skipped: [], started: null },
@@ -51,34 +51,33 @@ export interface BuildStart {
 }
 
 /** What Home shows of today's ideas. Null = nothing to lead with. */
-export function useBuildToday({
+export function buildToday({
   items,
   day,
   now,
-  sample,
+  choices,
 }: {
   items: readonly HomeCardItem[];
   day: Day;
   now: number;
-  sample: boolean;
+  choices: ReturnType<typeof useBuildChoices>;
 }) {
-  const choices = useChoices(sample, day.today);
   const ideas = buildIdeas(items, day, now, choices.started?.id ?? null);
   const left = ideas.filter(({ id }) => !choices.skipped.includes(id));
   const idea = left[0];
   if (!idea) return null;
-  return { idea, more: left.length > 1, ideas, choices };
+  return { idea, left, ideas, choices };
 }
 
 export function BuildToday({
-  build: { idea, more, ideas, choices },
+  build: { idea, left, ideas, choices },
   day,
   now,
   start,
   onOpenCard,
   seen,
 }: {
-  build: NonNullable<ReturnType<typeof useBuildToday>>;
+  build: NonNullable<ReturnType<typeof buildToday>>;
   day: Day;
   now: number;
   start: BuildStart;
@@ -90,7 +89,10 @@ export function BuildToday({
   const underWay = choices.started?.id === idea.id;
   const thread = idea.thread ? start.threadTitle(idea.thread) : null;
   const free = freeTime(day.meetings, now, idea.minutes);
+  const planned = day.at[buildKey(idea.id)];
   const freeLine = () => {
+    if (planned !== undefined && planned > now)
+      return gt`Planned for ${{ time: clockTime(new Date(planned).toISOString()) }}.`;
     if (!free) return null;
     const from = clockTime(new Date(free.start).toISOString());
     if (free.rest) return free.now ? gt`You're free now.` : gt`You're free after ${{ from }}.`;
@@ -164,7 +166,7 @@ export function BuildToday({
       <div className="flex flex-col gap-2">
         <div className="flex flex-wrap items-center gap-2">
           <Button onClick={begin}>{underWay ? <T>Keep going</T> : <T>Start</T>}</Button>
-          {more ? (
+          {left.length > 1 ? (
             <Button
               variant="outline"
               onClick={() => skip("build.pass", [idea.id], gt`Here is another one`)}

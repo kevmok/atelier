@@ -22,6 +22,7 @@ import { addDays, centralDate, profileParts } from "../queue/time.logic";
 import type { QueueCard } from "../queue/model";
 import {
   buildDay,
+  buildKey,
   cardSections,
   isEvening,
   type CardSection,
@@ -36,7 +37,7 @@ import type { useSweep } from "./useSweep";
 import { PlanContext, useDayPlan } from "./DayPlan";
 import { useMeetingVisibility } from "./MeetingPrep";
 import { leadMeeting, meetingKey } from "./meetingPrep.logic";
-import { BuildToday, useBuildToday, type BuildStart } from "./BuildToday";
+import { BuildToday, buildToday, useBuildChoices, type BuildStart } from "./BuildToday";
 import { DoNext, QuickOnes, SHOWN_STEPS, useLater } from "./DoNext";
 import { lastPlace, savePlace, saveScroll } from "./homePlace";
 import { HomeProjects } from "./HomeProjects";
@@ -46,6 +47,7 @@ import { nextSteps, openSteps, type NextStep } from "./doNext.logic";
 import { useHomeTips } from "./tips";
 import { usePrompt, ViewHint, type HomeDialog } from "./Guidance";
 import { Briefing, PlanRail, Related } from "./Briefing";
+import { planEntries } from "./proposal.logic";
 import { Skeleton } from "../../components/ui/skeleton";
 import { Toggle } from "../../components/ui/toggle";
 import { useNowMinute } from "../../hooks/useNowMinute";
@@ -667,9 +669,11 @@ export function HomeView({
 
   const controls = useDayPlan(world?.fixtures ?? true);
   const [hiddenMeetings, setHiddenMeetings] = useMeetingVisibility(world?.fixtures ?? true);
+  const choices = useBuildChoices(world?.fixtures ?? true, centralDate(now));
+  const putAside = new Set(choices.skipped.map(buildKey));
   const day = buildDay(
     items,
-    controls.plan,
+    { ...controls.plan, pins: controls.plan.pins.filter((key) => !putAside.has(key)) },
     world?.threads ?? [],
     now,
     sweep?.brief,
@@ -694,8 +698,11 @@ export function HomeView({
   const evening = world && !loading && !incomplete && isEvening(now);
   const later = useLater(world?.fixtures ?? true, day.today);
   const steps = world && !loading ? nextSteps(items, day, now, later.ids) : [];
-  const build = useBuildToday({ items, day, now, sample: world?.fixtures ?? true });
+  const build = buildToday({ items, day, now, choices });
   const building = world && !loading && buildStart ? build : null;
+  const ideas = building?.left ?? [];
+  const plan = planEntries(items, day, ideas);
+  const plannedIdeas = plan.flatMap(({ idea }) => idea ?? []);
   const shownSteps = building ? steps : steps.slice(0, SHOWN_STEPS);
   // Home's own suggestion must not bring back a card put off until tomorrow.
   const putOff = new Set(
@@ -705,7 +712,7 @@ export function HomeView({
   );
   const labels = {
     needs: gt`Your day`,
-    focus: gt`Focus`,
+    focus: gt`Plan`,
     waiting: gt`Waiting`,
     all: gt`All cards`,
   };
@@ -729,8 +736,17 @@ export function HomeView({
   // Unset, or once the open card is done, the first thing due today is open. Null is closed by hand.
   const [openRow, setOpenRow] = useState<string | null | undefined>(back?.openRow);
   const wholeDay = world && view === "needs" ? dayList(filtered, day, now, limit) : null;
+  // The plan keeps its own order.
+  const planned = plan.flatMap(({ item }) => (item && filtered.includes(item) ? item : []));
+  const planSections: readonly CardSection[] | null =
+    world && view === "focus"
+      ? planned.length
+        ? [{ key: "plan", id: "today", items: planned }]
+        : []
+      : null;
   const shownGroups =
     wholeDay?.sections ??
+    planSections ??
     cardSections(
       selected?.items ?? filtered,
       day,
@@ -913,6 +929,11 @@ export function HomeView({
       ? undefined
       : lead;
   const leads = !!building && !!buildStart && view === "needs";
+  const shownBuilds = leads
+    ? [building]
+    : building && view === "focus"
+      ? plannedIdeas.map((idea) => ({ ...building, idea, left: [idea], ideas: [idea] }))
+      : [];
   const ShownSteps = building ? QuickOnes : DoNext;
   const stepList = shownSteps.length ? (
     <ShownSteps
@@ -928,6 +949,16 @@ export function HomeView({
     />
   ) : null;
   const promises = items.filter((item) => day.asked.has(item.key));
+  const planRail = (
+    <PlanRail
+      day={day}
+      plan={plan}
+      items={items}
+      jump={jump}
+      onRisk={showRisk}
+      onOpenPlan={() => changeView("focus")}
+    />
+  );
   return (
     <div
       ref={scrollRef}
@@ -1012,8 +1043,10 @@ export function HomeView({
                   suggesting={shownSteps.length > 0}
                   upNext={upNext}
                   prepFor={prepFor}
-                  saveFocus={(pins) => {
-                    controls.save((p) => ({ ...p, date: day.today, pins }));
+                  ideas={ideas}
+                  savePlan={(pins, at) => {
+                    seen("plan.save", { detail: String(pins.length) });
+                    controls.save((p) => ({ ...p, date: day.today, pins, at }));
                     setMode(null);
                     changeView(pins.length ? "focus" : "needs");
                   }}
@@ -1023,6 +1056,7 @@ export function HomeView({
                       ...controls.plan,
                       date: day.today,
                       pins: day.pins,
+                      at: day.at,
                       next: { date: addDays(day.today, 1), pins },
                     })
                   }
@@ -1034,18 +1068,16 @@ export function HomeView({
                 />
               ) : null}
             </div>
-            {world && (day.risks.size > 0 || day.people.length > 0 || day.pins.length > 0) ? (
+            {world && (day.risks.size > 0 || day.people.length > 0 || plan.length > 0) ? (
               <details className="min-w-0 @5xl:hidden">
                 <summary className="cursor-pointer text-sm text-muted-foreground">
                   <T>Today’s plan and follow-ups</T>
                 </summary>
-                <div className="mt-3">
-                  <PlanRail day={day} items={items} jump={jump} onRisk={showRisk} />
-                </div>
+                <div className="mt-3">{planRail}</div>
               </details>
             ) : null}
             <div className="atelier-home-rail sticky top-8 hidden flex-col gap-6 @5xl:flex">
-              {world ? <PlanRail day={day} items={items} jump={jump} onRisk={showRisk} /> : null}
+              {world ? planRail : null}
               <details open={!world} hidden={!shownGroups.length}>
                 <summary className="mb-3 cursor-pointer text-sm text-muted-foreground">
                   <T>Card index</T>
@@ -1071,19 +1103,20 @@ export function HomeView({
             aria-label={world ? labels[view] : gt`Needs you`}
             className="flex min-w-0 flex-col gap-2 @5xl:col-span-7 @5xl:gap-3"
           >
-            {leads ? (
+            {shownBuilds.map((shown) => (
               <BuildToday
-                build={building}
+                key={leads ? "lead" : shown.idea.id}
+                build={shown}
                 day={day}
                 now={now}
-                start={buildStart}
+                start={buildStart!}
                 seen={(name, id) => seen(name, { detail: id })}
                 onOpenCard={(id) => {
                   const item = items.find((entry) => entry.key === id);
                   if (item) openCard(item);
                 }}
               />
-            ) : null}
+            ))}
             {/* In a narrow window the columns stack, and the build still comes first. */}
             {leads && stepList ? <div className="@5xl:hidden">{stepList}</div> : null}
             {onAnswerPromise && view === "needs" ? (
@@ -1105,7 +1138,9 @@ export function HomeView({
                     >
                       {labels[v]}{" "}
                       <span className="tabular-nums">
-                        {items.filter((item) => matchesView(v, day, item.key)).length}
+                        {v === "focus"
+                          ? plan.length
+                          : items.filter((item) => matchesView(v, day, item.key)).length}
                       </span>
                     </Toggle>
                   ))}
@@ -1171,16 +1206,18 @@ export function HomeView({
                     </Button>
                   </p>
                 ) : null}
-                {candidates.length === 0 && !(view === "needs" && evening) ? (
+                {candidates.length === 0 &&
+                shownBuilds.length === 0 &&
+                !(view === "needs" && evening) ? (
                   <div className="flex flex-wrap items-center gap-3 text-sm text-muted-foreground">
                     {view === "focus"
-                      ? gt`Choose Focus on up to three cards today.`
+                      ? gt`Nothing is in your plan yet.`
                       : view === "waiting"
                         ? gt`Use Wait for someone to set a follow-up date.`
                         : incomplete
                           ? gt`No decisions loaded in this view.`
                           : gt`Nothing open. What you are waiting on is in Waiting.`}
-                    {view === "focus" && isEvening(now) ? (
+                    {view === "focus" ? (
                       <Button size="sm" variant="outline" onClick={() => setMode("plan")}>
                         <T>Plan my day</T>
                       </Button>
@@ -1199,12 +1236,12 @@ export function HomeView({
                     toggle={toggleGroup}
                     slotRef={inView.slotRef}
                     rows={
-                      wholeDay
+                      wholeDay || planSections
                         ? {
                             day,
                             now,
                             openKey,
-                            agents,
+                            agents: wholeDay ? agents : null,
                             onOpen: (item) => show(item, { quiet: true }),
                             onClose: (item) => {
                               seen("card.close", { card: item.key });

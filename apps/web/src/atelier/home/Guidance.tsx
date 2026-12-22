@@ -5,7 +5,7 @@ import { ArrowRightIcon } from "lucide-react";
 import { Button } from "~/components/ui/button";
 import { DialogPanel, DialogFooter } from "~/components/ui/dialog";
 import type { HomeCardItem } from "./HomeView";
-import { focusChoices, nextPrompt, type Day, type View } from "./plan.logic";
+import { nextPrompt, type Day, type View } from "./plan.logic";
 
 export type HomeDialog = "guide" | "plan" | "prep" | "review" | null;
 interface TodayProps {
@@ -16,7 +16,6 @@ interface TodayProps {
   changeView: (view: View) => void;
   setMode: (mode: HomeDialog) => void;
   jump: (item: HomeCardItem) => void;
-  saveFocus: (pins: readonly string[]) => void;
   setTips: (enabled: boolean) => void;
 }
 export function ViewHint({
@@ -31,7 +30,7 @@ export function ViewHint({
   const gt = useGT();
   const descriptions = {
     needs: gt`Everything open, soonest first. Select one to finish it here.`,
-    focus: gt`Choose up to three cards to work on today.`,
+    focus: gt`Your plan for today, in order. Plan my day suggests one around your calls.`,
     waiting: gt`Track follow-ups and work you’ve handed to agents.`,
     all: gt`Use Show more to see related tasks. Filter by project or type.`,
   };
@@ -87,8 +86,8 @@ export function Guide({
       run: () => go("needs"),
     },
     {
-      title: gt`Pick today’s priorities`,
-      text: gt`Choose Focus on a card or review up to three suggestions in Plan my day. You can change your picks anytime.`,
+      title: gt`Start from a suggested plan`,
+      text: gt`Plan my day suggests what to do and when, around your calls. Swap or remove what you don’t want, then use it. Add to plan on a card adds that card.`,
       action: gt`Plan my day`,
       run: () => setMode("plan"),
     },
@@ -106,7 +105,7 @@ export function Guide({
     },
     {
       title: gt`Plan tomorrow`,
-      text: gt`Open Daily review to see what you finished and what’s still open. Choose Use these tomorrow to carry the suggested cards into Focus.`,
+      text: gt`Open Daily review to see what you finished and what’s still open. Choose Use these tomorrow to start tomorrow’s plan with the suggested cards.`,
       action: gt`Open daily review`,
       run: () => setMode("review"),
     },
@@ -170,106 +169,6 @@ export function Guide({
   );
 }
 
-export function Planner({
-  day,
-  items,
-  now,
-  saveFocus,
-  setMode,
-  incomplete,
-}: Pick<TodayProps, "day" | "items" | "now" | "saveFocus" | "setMode" | "incomplete">) {
-  const gt = useGT();
-  const { rows, suggestions } = focusChoices(items, day, now);
-  const [draft, setDraft] = useState<readonly string[]>(() =>
-    day.pins.length || incomplete ? day.pins : suggestions,
-  );
-  // Keep existing picks at the top without moving a checkbox under the pointer during edits.
-  const ordered = day.pins.length
-    ? rows.toSorted(
-        (a, b) => Number(day.pins.includes(b.item.key)) - Number(day.pins.includes(a.item.key)),
-      )
-    : rows;
-  const active = draft.filter((key) => rows.some((r) => r.item.key === key));
-  const reasons = {
-    blocked: gt`Agent needs input`,
-    review: gt`Ready for review`,
-    late: gt`Overdue`,
-    urgent: gt`Urgent`,
-    follow: gt`Follow up`,
-    today: gt`Due today`,
-    prep: gt`Meeting prep`,
-    repeat: gt`Asked twice`,
-    high: gt`High priority`,
-    draft: gt`Draft to send`,
-    ask: gt`Open request`,
-    other: gt`Open task`,
-  };
-  return (
-    <>
-      <DialogPanel>
-        <p className="mb-3 text-pretty text-sm text-muted-foreground">
-          {incomplete
-            ? gt`The queue may be incomplete. Choose from the cards available.`
-            : rows.length
-              ? gt`Choose up to three cards. Uncheck one to make room for another.`
-              : gt`Capture a task on Home to start planning.`}
-        </p>
-        <div className="divide-y divide-border">
-          {ordered.map(({ item, reason, waiting }) => {
-            const checked = active.includes(item.key);
-            const disabled = !checked && active.length >= 3;
-            const suggested = !incomplete && suggestions.includes(item.key);
-            return (
-              <label
-                key={item.key}
-                className="flex min-h-12 cursor-pointer items-start gap-3 py-3 has-disabled:cursor-default has-disabled:text-muted-foreground"
-              >
-                <input
-                  type="checkbox"
-                  checked={checked}
-                  disabled={disabled}
-                  className="mt-1 size-4 shrink-0 accent-foreground"
-                  onChange={() =>
-                    setDraft(checked ? active.filter((k) => k !== item.key) : [...active, item.key])
-                  }
-                />
-                <span className="min-w-0 text-sm wrap-anywhere">
-                  <span className="block font-medium">{item.title}</span>
-                  <span className="text-xs text-muted-foreground">
-                    {suggested ? (
-                      <>
-                        <T>Suggested</T> ·{" "}
-                      </>
-                    ) : null}
-                    {waiting ? gt`Waiting` : reasons[reason]}
-                    {item.space ? " · " + item.space.name : null}
-                  </span>
-                </span>
-              </label>
-            );
-          })}
-        </div>
-      </DialogPanel>
-      <DialogFooter>
-        <span
-          className="me-auto self-center text-sm text-muted-foreground tabular-nums"
-          aria-live="polite"
-        >{gt`${{ count: active.length }} of 3 selected`}</span>
-        <Button variant="outline" size="sm" onClick={() => setMode(null)}>
-          <T>Cancel</T>
-        </Button>
-        <Button
-          size="sm"
-          disabled={!active.length && !day.pins.length}
-          onClick={() => saveFocus(active)}
-        >
-          {active.length ? gt`Save and open Focus` : gt`Clear Focus`}
-        </Button>
-      </DialogFooter>
-    </>
-  );
-}
-
 export function usePrompt({
   items,
   day,
@@ -278,7 +177,7 @@ export function usePrompt({
   setMode,
   changeView,
   jump,
-}: Omit<TodayProps, "setTips" | "saveFocus">) {
+}: Omit<TodayProps, "setTips">) {
   const gt = useGT();
   if (incomplete) return null;
   const prompt = nextPrompt(items, day, now);
@@ -324,9 +223,9 @@ export function usePrompt({
         kind: prompt.kind,
         text:
           day.pins.length === 1
-            ? gt`You picked one priority for today.`
-            : gt`You picked ${{ count: day.pins.length }} priorities for today.`,
-        action: gt`Open Focus`,
+            ? gt`One thing is in your plan for today.`
+            : gt`${{ count: day.pins.length }} things are in your plan for today.`,
+        action: gt`Open plan`,
         run: () => changeView("focus"),
       };
     case "plan": {

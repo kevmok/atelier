@@ -80,10 +80,13 @@ export function StepLine({ space }: { space: Space }) {
 export function NextStep({
   world,
   space,
+  onWork,
   onEdit,
 }: {
   world: SpacesWorld;
   space: Space;
+  /** Writes `text` in the message box below, for the user to read and send. */
+  onWork: (text: string) => void;
   onEdit: () => void;
 }) {
   const gt = useGT();
@@ -129,10 +132,7 @@ export function NextStep({
       <div className="flex flex-wrap items-center gap-2">
         {step === null ? null : (
           <>
-            <PillButton
-              variant="primary"
-              onClick={() => world.startWork(space, workMessage(space))}
-            >
+            <PillButton variant="primary" onClick={() => onWork(workMessage(space))}>
               <T>Work on this</T>
             </PillButton>
             <PillButton

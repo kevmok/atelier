@@ -27,6 +27,7 @@ import { serverEnvironment } from "../../state/server";
 import { readEnvironmentScope } from "../../state/session";
 import { threadEnvironment } from "../../state/threads";
 import { useOrchestrationCommand } from "../../state/use-orchestration-command";
+import { prepareLeadAttachments, type LeadAttachment } from "../spaces/leadMessage";
 import { buildLaunchCommand, defaultModelSelection, type StickyModel } from "./launch.logic";
 import type { WorkProject } from "./work.logic";
 
@@ -38,6 +39,7 @@ export interface LaunchInput {
   readonly text: string;
   /** Seeds the generated title. */
   readonly title: string;
+  readonly attachments?: ReadonlyArray<LeadAttachment>;
 }
 
 export type LaunchResult =
@@ -80,6 +82,12 @@ export function useLiveThreadLauncher(): (input: LaunchInput) => Promise<LaunchR
     const runtimeMode = settings
       ? resolveProjectSettings(settings, projectId, project).settings.defaultRuntimeMode
       : DEFAULT_RUNTIME_MODE;
+    let attachments: Awaited<ReturnType<typeof prepareLeadAttachments>>;
+    try {
+      attachments = await prepareLeadAttachments(environmentId, input.attachments ?? []);
+    } catch (cause) {
+      return { ok: false, error: cause instanceof Error ? cause.message : String(cause) };
+    }
     const threadId = newThreadId();
     const result = await startTurn(
       buildLaunchCommand({
@@ -92,6 +100,7 @@ export function useLiveThreadLauncher(): (input: LaunchInput) => Promise<LaunchR
         modelSelection,
         runtimeMode,
         group: input.group,
+        attachments,
         createdAt: new Date().toISOString(),
       }),
     );

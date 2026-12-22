@@ -11,7 +11,7 @@ import { FIXTURE_NOW_MS } from "../fixtures";
 import type { CardActionResult } from "../NeedsYouCard";
 import { useSentReceipts } from "../receipts";
 import { FixtureSidebarSpaces } from "../SidebarSpaces";
-import { fixtureSpaceThreads, SPACE_FIXTURE_IDS, SPACE_FIXTURE_THREADS as T } from "./fixtures";
+import { SPACE_FIXTURE_IDS, SPACE_FIXTURE_THREADS as T } from "./fixtures";
 import type { LeadAttachment } from "./leadMessage";
 import { SpaceComposer } from "./SpaceComposer";
 import { QueueRequestError } from "../queue/api";
@@ -306,23 +306,51 @@ it("renames the Space and its T3 group on every member", async () => {
   expect(renamed.every(([, name]) => name === "Atlas account")).toBe(true);
 });
 
-it("sends text and an attached file to the lead", async () => {
+it("starts a new chat with the text and an attached file", async () => {
   const { calls, fixture } = setup();
   await using screen = await render(overview(fixture));
-  const composer = screen.getByRole("region", { name: "Message the lead" });
+  const composer = screen.getByRole("region", { name: "Message this project" });
 
-  await userEvent.fill(composer.getByRole("textbox", { name: "Message to the lead" }), "Ship it");
+  await userEvent.fill(composer.getByRole("textbox", { name: "Message" }), "Ship it");
   const input = composer.element().querySelector<HTMLInputElement>('input[type="file"]')!;
   await userEvent.upload(input, new File(["a,b\n1,2"], "traffic.csv", { type: "text/csv" }));
   await expect.element(composer.getByText("traffic.csv")).toBeVisible();
-  await userEvent.click(composer.getByRole("button", { name: "Send to the lead" }));
+  await userEvent.click(composer.getByRole("button", { name: "Send" }));
 
-  await expect.element(composer.getByText("Queued for the lead.")).toBeVisible();
+  await expect.element(composer.getByText("Sent.")).toBeVisible();
   expect(calls).toEqual([
-    { type: "send", threadId: T.atlasLead, text: "Ship it", attachments: ["traffic.csv"] },
+    {
+      type: "start-chat",
+      spaceId: SPACE_FIXTURE_IDS.atlas,
+      text: "Ship it",
+      attachments: ["traffic.csv"],
+    },
   ]);
   await expect.element(composer.getByText("traffic.csv")).not.toBeInTheDocument();
   toastManager.close();
+});
+
+it("sends to a chat only when the user picks it, and opens it", async () => {
+  const { calls, fixture } = setup();
+  await using screen = await render(overview(fixture));
+  const composer = screen.getByRole("region", { name: "Message this project" });
+
+  await userEvent.click(composer.getByRole("button", { name: "New chat" }));
+  await userEvent.click(page.getByRole("menuitemradio", { name: "Atlas chart review" }));
+  const textbox = composer.getByRole("textbox", { name: "Message" });
+  await expect.element(textbox).toHaveAttribute("placeholder", "Message “Atlas chart review”…");
+  await userEvent.fill(textbox, "Use the weekly totals");
+  await userEvent.keyboard("{Enter}");
+  await expect.element(composer.getByText("Sent.")).toBeVisible();
+  expect(calls).toEqual([
+    {
+      type: "send",
+      threadId: T.atlasCharts,
+      text: "Use the weekly totals",
+      attachments: [],
+    },
+    { type: "open-thread", threadId: T.atlasCharts },
+  ]);
 });
 
 it("Enter in the picker's search picks the match instead of creating the Space", async () => {
@@ -348,8 +376,8 @@ it("Enter in the picker's search picks the match instead of creating the Space",
 it("starts a fresh draft when the route moves to another Space", async () => {
   const { calls, fixture } = setup();
   await using screen = await render(overview(fixture));
-  const composer = screen.getByRole("region", { name: "Message the lead" });
-  const textbox = composer.getByRole("textbox", { name: "Message to the lead" });
+  const composer = screen.getByRole("region", { name: "Message this project" });
+  const textbox = composer.getByRole("textbox", { name: "Message" });
 
   await userEvent.fill(textbox, "For Atlas only");
   const input = composer.element().querySelector<HTMLInputElement>('input[type="file"]')!;
@@ -359,30 +387,31 @@ it("starts a fresh draft when the route moves to another Space", async () => {
   await screen.rerender(overview(fixture, SPACE_FIXTURE_IDS.beacon));
   await expect.element(screen.getByRole("heading", { name: "Beacon", level: 1 })).toBeVisible();
   await expect.element(textbox).toHaveValue("");
-  await expect.element(textbox).toHaveAttribute("placeholder", "Ask anything in Beacon…");
+  await expect.element(textbox).toHaveAttribute("placeholder", "Ask anything about Beacon…");
   await expect.element(composer.getByText("atlas.csv")).not.toBeInTheDocument();
   await userEvent.click(textbox);
   await userEvent.keyboard("{Enter}");
-  expect(calls.some((call) => call.type === "send")).toBe(false);
+  expect(calls.some((call) => call.type === "start-chat")).toBe(false);
 });
 
 it("keeps a file dropped during a send for the next message", async () => {
-  const lead = fixtureSpaceThreads(FIXTURE_NOW_MS).find((thread) => thread.id === T.atlasLead)!;
   const sent: Array<{ text: string; attachments: ReadonlyArray<string> }> = [];
   let finish: (result: CardActionResult) => void = () => {};
-  const onSend = (_lead: unknown, text: string, attachments: ReadonlyArray<LeadAttachment>) => {
+  const onSend = (text: string, attachments: ReadonlyArray<LeadAttachment>) => {
     sent.push({ text, attachments: attachments.map((attachment) => attachment.name) });
     return new Promise<CardActionResult>((resolve) => {
       finish = resolve;
     });
   };
-  await using screen = await render(<SpaceComposer lead={lead} canSend onSend={onSend} />);
-  const composer = screen.getByRole("region", { name: "Message the lead" });
+  await using screen = await render(
+    <SpaceComposer label="Ask" placeholder="Ask…" sentNote="Sent." canSend onSend={onSend} />,
+  );
+  const composer = screen.getByRole("region", { name: "Ask" });
 
-  await userEvent.fill(composer.getByRole("textbox", { name: "Message to the lead" }), "Ship it");
+  await userEvent.fill(composer.getByRole("textbox", { name: "Message" }), "Ship it");
   const input = composer.element().querySelector<HTMLInputElement>('input[type="file"]')!;
   await userEvent.upload(input, new File(["a"], "first.csv", { type: "text/csv" }));
-  await userEvent.click(composer.getByRole("button", { name: "Send to the lead" }));
+  await userEvent.click(composer.getByRole("button", { name: "Send" }));
   await expect.element(composer.getByText("Sending…")).toBeVisible();
 
   const transfer = new DataTransfer();
@@ -395,10 +424,10 @@ it("keeps a file dropped during a send for the next message", async () => {
   await expect.element(composer.getByText("second.csv")).toBeVisible();
   // The drop doesn't end the send early, so the send button stays off.
   await expect.element(composer.getByText("Sending…")).toBeVisible();
-  await expect.element(composer.getByRole("button", { name: "Send to the lead" })).toBeDisabled();
+  await expect.element(composer.getByRole("button", { name: "Send" })).toBeDisabled();
 
   finish({ ok: true });
-  await expect.element(composer.getByText("Queued for the lead.")).toBeVisible();
+  await expect.element(composer.getByText("Sent.")).toBeVisible();
   expect(sent).toEqual([{ text: "Ship it", attachments: ["first.csv"] }]);
   await expect.element(composer.getByText("first.csv")).not.toBeInTheDocument();
   await expect.element(composer.getByText("second.csv")).toBeVisible();
@@ -564,24 +593,6 @@ it("groups open PRs under the chat that opened them on the PRs tab", async () =>
       url: "https://git.example.invalid/example/atlas-dashboard/pull/128",
     },
   ]);
-});
-
-it("uses the placeholder it is given, else names the lead", async () => {
-  const lead = fixtureSpaceThreads(FIXTURE_NOW_MS).find((thread) => thread.id === T.atlasLead)!;
-  const onSend = async () => ({ ok: true }) as const;
-  await using screen = await render(
-    <SpaceComposer lead={lead} canSend onSend={onSend} placeholder="Ask Desk anything…" />,
-  );
-  const textbox = screen.getByRole("textbox", { name: "Message to the lead" });
-  await expect.element(textbox).toHaveAttribute("placeholder", "Ask Desk anything…");
-  await screen.rerender(<SpaceComposer lead={lead} canSend onSend={onSend} />);
-  await expect.element(textbox).toHaveAttribute("placeholder", `Message ${lead.title}`);
-  await screen.rerender(
-    <SpaceComposer lead={null} canSend onSend={onSend} placeholder="Ask Desk anything…" />,
-  );
-  await expect
-    .element(textbox)
-    .toHaveAttribute("placeholder", "Set a lead to message this project.");
 });
 
 it("lists Spaces under Work and Personal with their catch-up and counts", async () => {

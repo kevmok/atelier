@@ -73,7 +73,7 @@ export function useProvidedWorkWorld(): WorkWorld | null {
 
 export { useFixtureRoute } from "../useFixtureRoute";
 
-function toWorkProject(project: ReturnType<typeof useProjects>[number]): WorkProject {
+export function toWorkProject(project: ReturnType<typeof useProjects>[number]): WorkProject {
   return {
     key: projectKey(project.environmentId, project.id),
     environmentId: project.environmentId,
@@ -81,6 +81,18 @@ function toWorkProject(project: ReturnType<typeof useProjects>[number]): WorkPro
     title: project.title,
     workspaceRoot: project.workspaceRoot,
   };
+}
+
+/** The Space's thread group. One without a group gets it first, like when threads are added. */
+export async function groupForSpace(
+  store: ReturnType<typeof useLiveSpacesStore>,
+  space: Space,
+): Promise<ThreadGroup | null> {
+  const group = spaceGroup(space);
+  if (group !== null) return group;
+  const next = await spacesApi.patch(space.id, { group_id: randomUUID() });
+  storeSpace(store, next);
+  return spaceGroup(next);
 }
 
 /** The user's projects, Spaces and threads; launches and sends are real. */
@@ -102,14 +114,7 @@ export function useLiveWorkWorld(): WorkWorld {
     spaces,
     threads,
     ModelField: LiveModelField,
-    groupFor: async (space) => {
-      const group = spaceGroup(space);
-      if (group !== null) return group;
-      // Like adding threads to a Space without a group: it gets one, then the thread joins it.
-      const next = await spacesApi.patch(space.id, { group_id: randomUUID() });
-      storeSpace(spacesStore, next);
-      return spaceGroup(next);
-    },
+    groupFor: (space) => groupForSpace(spacesStore, space),
     launch,
     send: async (thread, text) => {
       const ref = { environmentId: thread.environmentId, threadId: thread.id };
