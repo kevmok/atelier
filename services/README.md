@@ -122,6 +122,8 @@ Read the brief with `get_home_brief` first. After the user approves the change, 
 | `guide` | Up to 5 things to do next, most important first. See [Do this next](#do-this-next). The queue sets `guideAt` when this list changes. |
 | `build` | Up to 3 pieces of real work to make or decide today, best first. See [Build today](#build-today). The queue sets `buildAt` when this list changes. |
 | `minutes` | How long each open card takes, as whole minutes from 1 to 480 by card ID: `{"card-1": 15}`. Home uses it for "I have 15 min". A card without a time always shows. |
+| `chats` | Up to 20 threads in no group that belong to a project: `thread_id` and `project_id`. See [Tidy chats](#tidy-chats). |
+| `settle` | Up to 20 finished threads: `thread_id`, `at` (when the agent read it) and an optional `why`. See [Tidy chats](#tidy-chats). |
 | `meetings` | Up to 100 entries with `title` and `start`. Optional fields are `end`, `talkingPoints`, `cardIds`, `space`, `url`, `prep`, `choice` and `background`. |
 | `outcomes` | Up to 50 entries with `title` and `cards`, a list of Home card keys. |
 | `signals` | Up to 500 entries. Each has a unique `card` ID and a `state` of `overdue`, `waiting` or `optional`. The queue sets `signalsAt` when this list changes. Home ignores a signal if its card changed later. |
@@ -130,9 +132,25 @@ Read the brief with `get_home_brief` first. After the user approves the change, 
 | `calendarUnavailable` | Boolean. Set it back to `false` when calendar access returns. |
 | `waiting` | Home saves up to 500 entries with `card`, `person`, `date` (`YYYY-MM-DD`) and `since`. Agents can read these for approved reply checks. |
 
-Use ISO timestamps with `Z` or a UTC offset for `start`, `end`, `remindAt` and `since`. End times must follow start times. Supply HTTPS links without credentials, up to 20 talking points per meeting and up to 100 card keys per meeting or outcome. The queue rejects invalid fields and snapshots larger than 1 MiB without changing the saved brief.
+Use ISO timestamps with `Z` or a UTC offset for `start`, `end`, `remindAt`, `since` and `settle.at`. End times must follow start times. Supply HTTPS links without credentials, up to 20 talking points per meeting and up to 100 card keys per meeting or outcome. The queue rejects invalid fields and snapshots larger than 1 MiB without changing the saved brief.
 
 `PATCH /briefing` accepts at least one section and returns the full saved object. Only the queue assigns `at`. Each briefing refresh updates that UTC timestamp and sends a `briefing.updated` event containing just the event type. A `waiting`-only save leaves the timestamp alone and sends no event. The MCP update tool rejects `waiting`, `at`, `guideAt`, `buildAt` and `signalsAt` and returns `{result: "updated", at}` on success.
+
+#### Tidy chats
+
+T3 stops an agent from changing a thread that has more access than its own. An agent that runs with less access can list threads here instead, and Home makes the change when it reads the briefing.
+
+```json
+{
+  "chats": [{ "thread_id": "sample-seeds", "project_id": "orchard" }],
+  "settle": [{ "thread_id": "sample-map", "at": "2030-01-08T08:00:00Z", "why": "The map is done." }]
+}
+```
+
+- `chats`: Home moves a thread that is in no group into a project on the user's list. It does this once per thread, so one the user takes out stays out.
+- `settle`: Home settles a thread that is idle. It skips a thread that is pinned, snoozed, waiting for an answer, reopened by the user, or opened or used after `at`.
+
+Home says what it changed and offers Undo. A settled thread opens again when the user sends a message in it.
 
 #### Do this next
 

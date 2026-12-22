@@ -48,6 +48,8 @@ export interface Briefing {
   calendarUnavailable?: boolean;
   unavailable?: string[];
   minutes?: Record<string, number>;
+  chats?: { thread_id: string; project_id: string }[];
+  settle?: { thread_id: string; at: string; why?: string }[];
   signalsAt?: string;
   signals?: { card: string; state: "overdue" | "optional" | "waiting" }[];
   meetings: Meeting[];
@@ -208,6 +210,18 @@ function build(value: unknown): BuildIdea[] {
   });
 }
 
+/** At most 20 entries, one for each thread. */
+function chats<T extends { thread_id: string }>(
+  value: unknown,
+  field: string,
+  read: (entry: unknown) => T,
+): T[] {
+  const entries = list(value, field, 20, read);
+  if (new Set(entries.map((entry) => entry.thread_id)).size !== entries.length)
+    throw bad(`only one ${field} entry per thread`);
+  return entries;
+}
+
 function validate(body: unknown): Partial<Briefing> {
   const o = object(body, "briefing", [
     "build",
@@ -216,6 +230,8 @@ function validate(body: unknown): Partial<Briefing> {
     "signals",
     "guide",
     "minutes",
+    "chats",
+    "settle",
     "meetings",
     "outcomes",
     "replies",
@@ -254,6 +270,25 @@ function validate(body: unknown): Partial<Briefing> {
         duration(value),
       ]),
     );
+  }
+  if ("chats" in o) {
+    patch.chats = chats(o.chats, "chats", (value) => {
+      const entry = object(value, "chat", ["thread_id", "project_id"]);
+      return {
+        thread_id: reqString(entry, "thread_id", 300),
+        project_id: reqString(entry, "project_id", 300),
+      };
+    });
+  }
+  if ("settle" in o) {
+    patch.settle = chats(o.settle, "settle", (value) => {
+      const entry = object(value, "finished chat", ["thread_id", "at", "why"]);
+      return {
+        thread_id: reqString(entry, "thread_id", 300),
+        at: timestamp(entry, "at"),
+        ...("why" in entry ? { why: reqString(entry, "why", 200) } : {}),
+      };
+    });
   }
   if ("meetings" in o) patch.meetings = list(o.meetings, "meetings", 100, meeting);
   if ("outcomes" in o) {

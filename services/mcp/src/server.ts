@@ -600,6 +600,7 @@ export function buildServer(): McpServer {
       .optional()
       .describe("The message that starts the work. Home fills it in and the user sends it"),
   });
+  const thread_id = z.string().min(1).max(300).describe("T3 thread ID");
   const outcome = z.strictObject({ title, cards: z.array(card).max(100) });
   const matchedReply = z.strictObject({
     card,
@@ -631,6 +632,29 @@ export function buildServer(): McpServer {
           .record(card, z.number().int().min(1).max(480))
           .optional()
           .describe("How long each open card takes, by card key. Use 480 for a day or more"),
+        chats: z
+          .array(
+            z.strictObject({
+              thread_id,
+              project_id: z.string().min(1).max(300).describe("From list_projects"),
+            }),
+          )
+          .max(20)
+          .optional()
+          .describe("Threads in no group that belong to a project. Home moves each one once"),
+        settle: z
+          .array(
+            z.strictObject({
+              thread_id,
+              at: time.describe("When you read the thread. Anything newer in it keeps it open"),
+              why: z.string().min(1).max(200).optional(),
+            }),
+          )
+          .max(20)
+          .optional()
+          .describe(
+            "Finished threads: the work is delivered and nothing waits on the user. Home settles them with Undo",
+          ),
         meetings: z.array(meeting).max(100).optional(),
         outcomes: z.array(outcome).max(50).optional(),
         signals: z

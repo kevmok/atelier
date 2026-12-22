@@ -52,7 +52,19 @@ const BuildIdeaSchema = Schema.Struct({
 export type BuildIdea = typeof BuildIdeaSchema.Type;
 const BUILD_LIMIT = 3;
 
-// An agent writes these four parts. They are read one by one, so a bad one never costs the rest.
+const ChatMoveSchema = Schema.Struct({ thread_id: Schema.String, project_id: Schema.String });
+/** A loose chat that belongs to a project. */
+export type ChatMove = typeof ChatMoveSchema.Type;
+const FinishedChatSchema = Schema.Struct({
+  thread_id: Schema.String,
+  at: Schema.String,
+  why: Schema.optional(Schema.String),
+});
+/** A chat with nothing left to do, and when the agent read it. */
+export type FinishedChat = typeof FinishedChatSchema.Type;
+const CHAT_LIMIT = 20;
+
+// An agent writes these parts. They are read one by one, so a bad one never costs the rest.
 const RawMeeting = Schema.Struct({
   ...MeetingSchema.fields,
   choice: Schema.optional(Schema.Unknown),
@@ -65,6 +77,8 @@ const Brief = Schema.Struct({
   buildAt: Schema.optional(Schema.String),
   build: Schema.optional(Schema.Unknown),
   minutes: Schema.optional(Schema.Unknown),
+  chats: Schema.optional(Schema.Unknown),
+  settle: Schema.optional(Schema.Unknown),
   calendarUnavailable: Schema.optional(Schema.Boolean),
   unavailable: Schema.optional(Schema.Array(Schema.String)),
   signalsAt: Schema.optional(Schema.String),
@@ -84,11 +98,16 @@ const Brief = Schema.Struct({
     Schema.Struct({ card: Schema.String, person: Schema.String, url: Schema.String }),
   ),
 });
-export type Sweep = Omit<typeof Brief.Type, "guide" | "build" | "minutes" | "meetings"> & {
+export type Sweep = Omit<
+  typeof Brief.Type,
+  "guide" | "build" | "minutes" | "chats" | "settle" | "meetings"
+> & {
   readonly guide?: readonly GuideItem[];
   readonly build?: readonly BuildIdea[];
   /** How long each card takes, by card ID. */
   readonly minutes?: Readonly<Record<string, number>>;
+  readonly chats?: readonly ChatMove[];
+  readonly settle?: readonly FinishedChat[];
   readonly meetings: readonly Meeting[];
 };
 export const emptySweep: Sweep = { at: "", meetings: [], outcomes: [], replies: [] };
@@ -96,6 +115,8 @@ export const emptySweep: Sweep = { at: "", meetings: [], outcomes: [], replies: 
 const isBrief = Schema.is(Brief);
 const isGuideItem = Schema.is(GuideItemSchema);
 const isBuildIdea = Schema.is(BuildIdeaSchema);
+const isChatMove = Schema.is(ChatMoveSchema);
+const isFinishedChat = Schema.is(FinishedChatSchema);
 const isChoice = Schema.is(ChoiceSchema);
 const isBackground = Schema.is(BackgroundSchema);
 
@@ -154,6 +175,18 @@ function readMinutes(raw: unknown): Readonly<Record<string, number>> {
   );
 }
 
+/** The first entry for each chat, up to the limit. */
+function readChats<A extends { readonly thread_id: string }>(
+  raw: unknown,
+  isEntry: (value: unknown) => value is A,
+): readonly A[] {
+  if (!Array.isArray(raw)) return [];
+  const byChat = new Map<string, A>();
+  for (const entry of raw)
+    if (isEntry(entry) && !byChat.has(entry.thread_id)) byChat.set(entry.thread_id, entry);
+  return [...byChat.values()].slice(0, CHAT_LIMIT);
+}
+
 function readMeeting({ choice, background, ...meeting }: typeof RawMeeting.Type): Meeting {
   const facts = (Array.isArray(background) ? background : [])
     .filter(isBackground)
@@ -203,12 +236,18 @@ export function readBrief(
     const guide = sections.outcomes ? readGuide(b.guide) : [];
     const build = sections.outcomes ? readBuild(b.build) : [];
     const minutes = sections.triage ? readMinutes(b.minutes) : {};
+    const chats = sections.triage ? readChats(b.chats, isChatMove) : [];
+    const settle = (sections.triage ? readChats(b.settle, isFinishedChat) : []).filter(({ at }) =>
+      Number.isFinite(Date.parse(at)),
+    );
     // Select explicitly so the queue's waiting list and disabled workflows never enter Home state.
     return {
       at: b.at,
       ...(guide.length ? { guide, guideAt: b.guideAt ?? b.at } : {}),
       ...(build.length ? { build, buildAt: b.buildAt ?? b.at } : {}),
       ...(Object.keys(minutes).length ? { minutes } : {}),
+      ...(chats.length ? { chats } : {}),
+      ...(settle.length ? { settle } : {}),
       ...(sections.triage && b.signals
         ? { signals: b.signals, signalsAt: b.signalsAt ?? b.at }
         : {}),

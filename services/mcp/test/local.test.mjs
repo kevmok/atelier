@@ -173,11 +173,15 @@ test("Home can save waits and the MCP update tool can only write briefing sectio
   const outcomes = [{ title: "Label the bins", cards: ["queue:1"] }];
   const signals = [{ card: "queue:1", state: "waiting" }];
   const unavailable = ["Inbox"];
+  const chats = [{ thread_id: "sample-seeds", project_id: "orchard" }];
+  const settle = [{ thread_id: "sample-map", at: "2030-01-08T08:00:00Z", why: "It is done." }];
   const published = await call("update_home_brief", {
     guide,
     build,
     signals,
     unavailable,
+    chats,
+    settle,
     meetings,
     outcomes,
     calendarUnavailable: false,
@@ -197,6 +201,8 @@ test("Home can save waits and the MCP update tool can only write briefing sectio
     signalsAt: published.at,
     signals,
     unavailable,
+    chats,
+    settle,
     meetings,
     outcomes,
     calendarUnavailable: false,
@@ -213,6 +219,11 @@ test("Home can save waits and the MCP update tool can only write briefing sectio
     { build: [{ ...build[0], done: true }] },
     { build: [{ id: "map", title: "Draw the seed map" }] },
     { meetings: [{ ...meetings[0], choice: { go: true } }] },
+    { chats: [{ thread_id: "sample-seeds" }] },
+    { chats: [chats[0], chats[0]] },
+    { settle: [{ thread_id: "sample-map" }] },
+    { settle: [{ ...settle[0], at: "yesterday" }] },
+    { settle: [{ ...settle[0], archive: true }] },
     { outcomes: [], at: "2030-01-08T00:00:00Z" },
     { calendarUnavailable: true, unexpected: 1 },
     { meetings: [{ ...meetings[0], sampleNotes: "private" }] },

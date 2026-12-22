@@ -3,6 +3,7 @@ import { useStore } from "zustand";
 import { useLiveQueueStore } from "../queue/liveQueue";
 import { TurnReader } from "../turns/TurnReader";
 import { Reminders } from "./Reminders";
+import { TidyChats } from "./TidyChats";
 import { useLastSweepCheck } from "./useLastSweepCheck";
 import { useSweep } from "./useSweep";
 
@@ -21,6 +22,7 @@ export function LiveSweep({ children }: { children: ReactNode }) {
     <Snapshot value={snapshot}>
       <TurnReader />
       <Reminders brief={snapshot.sweep.brief} />
+      <TidyChats brief={snapshot.sweep.brief} />
       {children}
     </Snapshot>
   );
