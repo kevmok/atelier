@@ -34,7 +34,7 @@ node atelier.mjs status
 
 1. During setup, give Desk a name to call you and the folder name of your project. Use its full path if two projects share a name. Choose your hours, priorities, and what to ignore. Leave apps and workflows blank to start with manual tasks.
 2. Check the preview before saving. A profile stays in `~/.atelier/profile.json`. Choose a different private folder outside the checkout with `ATELIER_HOME` if needed.
-3. Check that status reports the queue and **12 tools**. In T3, add the HTTP MCP server named `atelier-portable` at the address printed by `plan`. The default is `http://127.0.0.1:4511/mcp`. An agent can do this with your approval. Keep any existing server separate.
+3. Check that status reports the queue and **15 tools**. In T3, add the HTTP MCP server named `atelier-portable` at the address printed by `plan`. The default is `http://127.0.0.1:4511/mcp`. An agent can do this with your approval. Keep any existing server separate.
 4. Run `node atelier.mjs build`. Select the printed `dist/personal` folder using the View menu above. A rebuild of an active frontend can also reload T3.
 5. Open **Home**. Capture one small task and check it appears. Open **Desk** in your chosen project and ask it to list your open cards. That tests both the frontend and the agent connection.
 
@@ -52,7 +52,11 @@ Run `node atelier.mjs prompt meetings` or substitute any enabled workflow. Revie
 
 The app list tells the agent which connected tools it may use. Adding a name does not install a connector or grant account access. Use the provider's own sign-in. Other apps work through tools available to your agent. Slack reply matching and the Linear issue action have dedicated UI support. A teammate can choose neither. The prompts guide the agent, so also set tool permissions in T3.
 
-Each prompt runs once. Setup creates no schedules. Leave `sweepIntervalMinutes` at `0` for manual use. A nonzero value only tells Home when to flag a late refresh from a schedule you already have.
+Each prompt runs once, and setup creates no schedules. Leave `sweepIntervalMinutes` at `0` for manual use. A nonzero value tells Home when to flag a late refresh, and sets the times for the automatic sweep.
+
+### Let it run by itself
+
+The [automatic sweep](sweep/README.md) does all of these on a schedule you choose. It also keeps your projects’ next steps current, suggests something to build, drafts the updates you owe every week and can set your Slack status. You decide whether it saves to Home by itself or asks first. It never sends messages. Run `node atelier.mjs sweep` to set it up.
 
 The sidebar and Home give every thread in play one of three marks: **Your turn** (an approval, a question or a failure), **Working** or **Finished**. When an agent ends its turn with a typed question, Atelier reads the last message as it arrives and shows the question. The reading is done by fixed rules in your browser, so it can miss an unusual phrasing; that thread shows as Finished.
 
@@ -77,11 +81,11 @@ node atelier.mjs setup --from ~/atelier-settings.json
 node atelier.mjs setup --from ~/atelier-settings.json --save
 ```
 
-Continue with `plan`, `start`, `status`, and `build` above. Reconnect your own accounts. The export carries preferences only. T3 history, account sessions, cards, projects, and meeting notes stay on the original machine. Use the [example profile](templates/profile.example.json) for a coworker.
+Continue with `plan`, `start`, `status`, and `build` above. Reconnect your own accounts. The export carries your profile and, if you use the automatic sweep, its private files. T3 history, account sessions, cards, projects, and meeting notes stay on the original machine. Use the [example profile](templates/profile.example.json) for a coworker.
 
 ## Keep the setup private
 
-- Share a clean clone or a Git archive. Keep `.work/`, `dist/`, personal profiles, and database backups private. The personal frontend contains your display name, workspace, hours, time zone, and selected apps and workflows.
+- Share a clean clone or a Git archive. Keep `.work/`, `dist/`, `~/.atelier`, exports, and database backups private. The personal frontend contains your display name, workspace, hours, time zone, and selected apps and workflows.
 - The queue and MCP server listen on this machine at ports `4510` and `4511` by default. Local software can access them. Keep them off shared networks. Each person should run their own copy. All profiles using the same Compose project share one local database.
 - The [services](services/README.md) keep cards, projects, and the Home brief in a Docker volume. Home keeps personal meeting notes and your day plan in local app storage. Review anything you include in a thread before sharing it with an agent.
 - To change settings, run `node atelier.mjs setup --replace`. Check the preview and confirm. Setup backs up the previous profile. Run `start` and `build` again. If ports changed, update the MCP address. An existing Desk thread retains its earlier instructions, so tell it about changed permissions or start a fresh Desk.
@@ -90,4 +94,4 @@ Continue with `plan`, `start`, `status`, and `build` above. Reconnect your own a
 
 ## Source
 
-This repository contains the Atelier frontend changes, the local services, and the setup tools. The build uses [T3 Code v0.1.17](https://github.com/pingdotgg/t3code/tree/7d83e0cad934e53da313b1e4e410695d9706669d). See the [MIT license](LICENSE) and [upstream branding policy](https://github.com/pingdotgg/t3code/blob/v0.1.17/TRADEMARK.md). Run `npm test` for onboarding tests and see the [service tests](services/README.md#tests) for queue and MCP coverage.
+This repository contains the Atelier frontend changes, the local services, and the setup tools. The build uses [T3 Code v0.1.17](https://github.com/pingdotgg/t3code/tree/7d83e0cad934e53da313b1e4e410695d9706669d). See the [MIT license](LICENSE) and [upstream branding policy](https://github.com/pingdotgg/t3code/blob/v0.1.17/TRADEMARK.md). Run `npm test` for onboarding tests, `npm run test:sweep` for the sweep, and see the [service tests](services/README.md#tests) for queue and MCP coverage.

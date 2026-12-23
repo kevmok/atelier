@@ -9,6 +9,7 @@
   },
   "scripts": {
     "test": "node --test setup/test/*.test.mjs",
+    "test:sweep": "python3 -m unittest discover -s sweep/scripts",
     "doctor": "node atelier.mjs doctor",
     "setup": "node atelier.mjs setup",
     "demo": "node atelier.mjs demo",

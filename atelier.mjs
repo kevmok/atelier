@@ -2,9 +2,10 @@
 import { parseArgs } from "node:util";
 import { resolve } from "node:path";
 import { doctor, version } from "./setup/system.mjs";
-import { demoProfile, readProfile, saveProfile, wizard } from "./setup/profile.mjs";
+import { demoProfile, profilePath, readProfile, saveProfile, wizard } from "./setup/profile.mjs";
 import { plan, prompt } from "./setup/prompts.mjs";
 import { services, status } from "./setup/services.mjs";
+import { initSweep, readSweep, sweepPlan } from "./setup/sweep.mjs";
 import { build } from "./setup/build.mjs";
 
 const help = [
@@ -19,6 +20,7 @@ const help = [
   "node atelier.mjs prompt <workflow>          Print a one-time prompt for your agent",
   "node atelier.mjs start | status | stop      Manage the local queue and MCP server",
   "node atelier.mjs build                      Test and build your personal frontend",
+  "node atelier.mjs sweep                      Set up the automatic sweep, or see its settings",
   "node atelier.mjs export <file>              Copy settings for another computer",
 ].join("\n");
 
@@ -64,11 +66,18 @@ try {
       case "build":
         build(readProfile());
         break;
+      case "sweep": {
+        const p = readProfile();
+        const added = initSweep(profilePath);
+        if (added.length) console.log("Added " + added.join(", ") + "\n");
+        console.log(sweepPlan(p, profilePath));
+        break;
+      }
       case "export":
         if (!arg) throw new Error("Choose a private file outside this checkout.");
-        saveProfile(readProfile(), { path: resolve(arg) });
+        saveProfile(readProfile(), { path: resolve(arg), sweep: readSweep(profilePath) });
         console.log(
-          "Saved a private copy of profile preferences. Queue history, notes and connections stay on this computer.",
+          "Saved a private copy of your profile and sweep files. Queue history, notes and connections stay on this computer.",
         );
         break;
       default:

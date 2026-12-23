@@ -17,3 +17,4 @@ profile.json
 .atelier/
 .scratch/
 services/config/pulse-targets.json
+__pycache__/

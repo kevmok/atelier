@@ -1,0 +1,8 @@
+{
+  "home": "ask",
+  "linear": "read",
+  "slackStatus": false,
+  "fullRuns": ["10:00", "13:00", "16:30"],
+  "slack": { "userId": "", "workspace": "", "name": "" },
+  "skipThreads": []
+}

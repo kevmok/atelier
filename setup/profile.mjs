@@ -14,6 +14,7 @@ import { homedir } from "node:os";
 import { dirname, join, relative, resolve, isAbsolute, sep } from "node:path";
 import { randomUUID } from "node:crypto";
 import { createInterface } from "node:readline/promises";
+import { checkSweep, saveSweep, sweepConflicts } from "./sweep.mjs";
 import { checkedDirectory, root } from "./system.mjs";
 
 export const flows = {
@@ -145,20 +146,25 @@ function parseProfile(contents) {
   } catch {
     throw new Error("Invalid profile JSON. Check the format in templates/profile.example.json.");
   }
-  return validate(input);
+  // An export can carry the user's sweep files beside the profile.
+  if (!input || typeof input !== "object" || !Object.hasOwn(input, "sweep"))
+    return { profile: validate(input) };
+  const { sweep, ...profile } = input;
+  return { profile: validate(profile), sweep: checkSweep(sweep) };
 }
-export function readProfile(path = profilePath) {
+export function readBundle(path = profilePath) {
   if (!existsSync(path))
     throw new Error(
       "No profile at " + path + ". Run node atelier.mjs setup or try node atelier.mjs demo.",
     );
   return parseProfile(readFileSync(path, "utf8"));
 }
+export const readProfile = (path) => readBundle(path).profile;
 function inProject(path) {
   const rel = relative(realpathSync(root), path);
   return rel === "" || (!rel.startsWith(".." + sep) && rel !== ".." && !isAbsolute(rel));
 }
-export function saveProfile(input, { path = profilePath, replace = false } = {}) {
+export function saveProfile(input, { path = profilePath, replace = false, sweep } = {}) {
   const p = validate(input);
   path = resolve(path);
   const folder = dirname(path);
@@ -168,7 +174,11 @@ export function saveProfile(input, { path = profilePath, replace = false } = {})
     throw new Error("Keep personal profiles outside this checkout.");
   const tmp = join(folder, ".atelier-" + randomUUID());
   try {
-    writeFileSync(tmp, JSON.stringify(p, null, 2) + "\n", { mode: 0o600, flag: "wx" });
+    writeFileSync(
+      tmp,
+      JSON.stringify(sweep ? { ...p, sweep: checkSweep(sweep) } : p, null, 2) + "\n",
+      { mode: 0o600, flag: "wx" },
+    );
     if (existsSync(path)) {
       if (!replace)
         throw new Error(
@@ -216,9 +226,10 @@ export function preview(p) {
 export async function wizard(from, save, replace) {
   let rl;
   try {
-    let p;
+    let p, sweep;
     if (from) {
-      p = from === "-" ? parseProfile(readFileSync(0, "utf8")) : readProfile(resolve(from));
+      ({ profile: p, sweep } =
+        from === "-" ? parseProfile(readFileSync(0, "utf8")) : readBundle(resolve(from)));
     } else {
       if (!process.stdin.isTTY)
         throw new Error("Use setup --from <file> for a noninteractive preview.");
@@ -269,12 +280,20 @@ export async function wizard(from, save, replace) {
       });
     }
     console.log("\n" + preview(p) + "\n\nProfile location: " + profilePath);
+    if (sweep) console.log("Sweep files       " + Object.keys(sweep).join(", "));
     if (rl) save = /^y(es)?$/i.test((await rl.question("Save these settings? [y/N] ")).trim());
     if (!save) {
       console.log("Preview only. No changes saved.");
       return;
     }
+    // Check both before writing either.
+    if (sweep && !replace && sweepConflicts(sweep, profilePath).length)
+      throw new Error(
+        "Your sweep files already exist. Add --replace to back them up and replace them.",
+      );
     const backup = saveProfile(p, { replace });
+    const stamp = sweep && saveSweep(sweep, profilePath, { replace });
+    if (stamp) console.log("Previous sweep files kept with the ending " + stamp);
     if (backup) console.log("Previous profile saved at " + backup);
     console.log("Profile saved. Run node atelier.mjs plan to see your next steps.");
   } finally {
